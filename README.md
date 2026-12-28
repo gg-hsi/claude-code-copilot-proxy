@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/images/icon/icon-512.png" width="200" alt="Icon: Copilot goggles above a terminal prompt, circled by two relay arrows">
+</p>
+
 # Claude Code over GitHub Copilot-model endpoints - Setup Instructions
 
 ## Overview
