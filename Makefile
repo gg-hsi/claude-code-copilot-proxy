@@ -1,6 +1,6 @@
 # Simplified Makefile for Claude Code over GitHub Copilot model endpoints
 
-.PHONY: help venv venv-activate setup install-claude start stop test check test-scripts test-launcher test-model-picker test-config-models claude-enable claude-disable claude-status list-models list-models-enabled update-model-picker update-config-models add-models install-task uninstall-task task-start task-stop task-restart task-status proxy-status copilot-login proxy-rebuild proxy-rollback install-hooks install-hooks-global verify-hooks verify-hooks-global cleanup-logs db-start db-stop db-restart db-status db-logs db-backup db-restore db-reset db-shell db-enable db-disable
+.PHONY: help venv venv-activate setup install-claude start stop test check test-scripts test-launcher test-model-picker test-config-models claude-enable claude-disable claude-status list-models list-models-enabled update-model-picker update-config-models add-models install-task uninstall-task task-start task-stop task-restart task-status proxy-status copilot-login proxy-rebuild proxy-rollback install-hooks install-hooks-global verify-hooks verify-hooks-global cleanup-logs
 
 PYTHON ?= python
 TASKS = $(PYTHON) scripts/tasks.py
@@ -13,7 +13,7 @@ help:
 	@echo "Setup:"
 	@echo "  make venv          - Create the local Python venv (./venv) and install the dependencies"
 	@echo "  make venv-activate - Show how to activate the venv in your terminal"
-	@echo "  make setup         - venv + Prisma client + .env (first-time setup)"
+	@echo "  make setup         - venv + Prisma client + .env and database credentials (first-time setup)"
 	@echo "  make install-claude - Install Claude Code via npm"
 	@echo ""
 	@echo "Proxy:"
@@ -58,19 +58,6 @@ help:
 	@echo "  make proxy-rebuild     - Rebuild the proxy image, test it, then switch the proxy to it"
 	@echo "  make proxy-rollback    - Switch the proxy back to its previous image"
 	@echo "  make uninstall-task    - Remove scheduled task"
-	@echo ""
-	@echo "PostgreSQL Database Management:"
-	@echo "  make db-start          - Start PostgreSQL and Redis containers"
-	@echo "  make db-stop           - Stop PostgreSQL and Redis containers"
-	@echo "  make db-restart        - Restart PostgreSQL and Redis containers"
-	@echo "  make db-status         - Show database and Redis status and health"
-	@echo "  make db-logs           - View database and Redis logs (follow mode)"
-	@echo "  make db-backup         - Create database backup"
-	@echo "  make db-restore        - Restore database from backup (interactive)"
-	@echo "  make db-reset          - Reset database (delete all data)"
-	@echo "  make db-shell          - Open PostgreSQL shell (psql)"
-	@echo "  make db-enable         - Enable database + Redis support (credentials, containers, Prisma client, DATABASE_URL, REDIS_*)"
-	@echo "  make db-disable        - Disable database + Redis support (comment out DATABASE_URL, REDIS_HOST/PORT)"
 	@echo ""
 	@echo "  Python: set PYTHON=<interpreter> to override the default 'python' (used to create ./venv)"
 
@@ -226,60 +213,3 @@ cleanup-logs:
 	@echo "Cleaning up old log files..."
 	@$(TASKS) cleanup-logs
 	@echo "✓ Log cleanup complete"
-
-# PostgreSQL Database Management
-
-# Start PostgreSQL database
-db-start:
-	@echo "Starting PostgreSQL database..."
-	@$(TASKS) db start
-
-# Stop PostgreSQL database
-db-stop:
-	@echo "Stopping PostgreSQL database..."
-	@$(TASKS) db stop
-
-# Restart PostgreSQL database
-db-restart:
-	@echo "Restarting PostgreSQL database..."
-	@$(TASKS) db restart
-
-# Show database status
-db-status:
-	@echo "Checking database status..."
-	@$(TASKS) db status
-
-# View database logs
-db-logs:
-	@echo "Showing database logs..."
-	@$(TASKS) db logs
-
-# Create database backup
-db-backup:
-	@echo "Creating database backup..."
-	@$(TASKS) db backup
-
-# Restore database from backup
-db-restore:
-	@echo "Restoring database from backup..."
-	@$(TASKS) db restore
-
-# Reset database (delete all data)
-db-reset:
-	@echo "Resetting database..."
-	@$(TASKS) db reset
-
-# Open PostgreSQL shell
-db-shell:
-	@echo "Opening PostgreSQL shell..."
-	@$(TASKS) db shell
-
-# Enable database support (install Prisma and enable config)
-db-enable:
-	@echo "Enabling database support..."
-	@$(TASKS) db-enable
-
-# Disable database support (disable config)
-db-disable:
-	@echo "Disabling database support..."
-	@$(TASKS) db-disable

@@ -66,18 +66,11 @@ class EnvFileTests(unittest.TestCase):
             proxy_common.parse_env_file(self.path)
 
     def test_set_replaces_commented_and_active_values_or_appends(self):
-        self.path.write_bytes(b"A=1\r\n# DATABASE_URL=old\r\n")
-        proxy_common.set_env_value("DATABASE_URL", "new", self.path)
+        self.path.write_bytes(b"A=1\r\n# SAMPLE_SETTING=old\r\n")
+        proxy_common.set_env_value("SAMPLE_SETTING", "new", self.path)
         proxy_common.set_env_value("A", "2", self.path)
         proxy_common.set_env_value("B", "3", self.path)
-        self.assertEqual(self.path.read_bytes(), b"A=2\r\nDATABASE_URL=new\r\nB=3\r\n")
-
-    def test_disable_comments_out_only_matching_values(self):
-        self.path.write_text("DATABASE_URL=x\nOTHER=1\n", encoding="utf-8")
-        self.assertTrue(proxy_common.disable_env_value("DATABASE_URL", self.path))
-        self.assertFalse(proxy_common.disable_env_value("MISSING", self.path))
-        self.assertEqual(self.path.read_text(encoding="utf-8"), "# DATABASE_URL=x\nOTHER=1\n")
-
+        self.assertEqual(self.path.read_bytes(), b"A=2\r\nSAMPLE_SETTING=new\r\nB=3\r\n")
 
 class WriteTextSafelyTests(unittest.TestCase):
     def setUp(self):

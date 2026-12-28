@@ -69,7 +69,7 @@ try {
     $savedPort = $env:PROXY_PORT
     $env:PROXY_PORT = $freePort
     try {
-        Invoke-ProxyCompose -p $testProject up -d
+        Invoke-ProxyCompose -p $testProject up -d proxy
         if ($LASTEXITCODE -ne 0) { throw 'The test stack did not start.' }
         $test = Invoke-ProxyCompose -p $testProject ps -a -q proxy 2>$null | Select-Object -First 1
         if (-not (Wait-ProxyHealthy $test)) {
@@ -78,14 +78,16 @@ try {
         }
     }
     finally {
-        # -p keeps this away from the proxy's own containers and volumes.
-        Invoke-ProxyCompose -p $testProject down -v
+        # -p keeps this away from the proxy's own containers. 'down -v' is not used: the Compose file also
+        # declares the host database's volume, so the test stack's two volumes are removed by name.
+        Invoke-ProxyCompose -p $testProject down
+        podman volume rm -f "${testProject}_postgres-data" "${testProject}_copilot-auth" *> $null
         $env:PROXY_PORT = $savedPort
     }
 
     Write-Host 'Switching the proxy to the new image...'
     $switched = $true
-    Invoke-ProxyCompose up -d
+    Invoke-ProxyCompose up -d proxy
     if ($LASTEXITCODE -ne 0) { throw 'Starting the proxy on the new image failed.' }
     $live = Get-ProxyContainerId 'proxy'
     if (-not (Wait-ProxyHealthy $live)) {
@@ -102,7 +104,7 @@ finally {
         podman tag $previous $image
         if ($switched) {
             Write-Host 'Restoring the previous image...'
-            Invoke-ProxyCompose up -d
+            Invoke-ProxyCompose up -d proxy
             if (Wait-ProxyHealthy (Get-ProxyContainerId 'proxy')) {
                 Write-Host "The proxy runs the previous image again. If it misbehaves, the database dump is $dump"
             }

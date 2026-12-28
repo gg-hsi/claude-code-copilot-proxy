@@ -21,7 +21,7 @@ podman image exists $previous
 if ($LASTEXITCODE -ne 0) { Stop-WithError 'There is no previous image. make proxy-rebuild keeps one.' }
 
 podman tag $previous $image
-Invoke-ProxyCompose up -d
+Invoke-ProxyCompose up -d proxy
 if ($LASTEXITCODE -ne 0) { Stop-WithError 'Starting the proxy on the previous image failed.' }
 $id = Get-ProxyContainerId 'proxy'
 if (-not (Wait-ProxyHealthy $id)) { Stop-WithError "The proxy did not become healthy. See: podman logs $id" }

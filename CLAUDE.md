@@ -69,7 +69,7 @@ python scripts/tasks.py test                 # Test proxy connection
 python scripts/tasks.py claude-status        # Check current configuration
 python scripts/tasks.py claude-disable       # Restore original Claude Code settings
 python scripts/tasks.py list-models          # List available GitHub Copilot models
-python scripts/tasks.py --help               # All commands (hooks, database, models, health)
+python scripts/tasks.py --help               # All commands (hooks, models, health)
 ```
 
 `make stop` runs `src/scripts/pwsh/stop-proxy.ps1` (Windows-only process lookup).
@@ -116,7 +116,7 @@ Python task runner (stdlib only, run through `make`); PowerShell is kept only fo
 - `src/helpers/proxy_common.py`: Shared helpers (.env handling, HTTP, safe file replacement that keeps ACLs)
 - `src/helpers/claude_settings.py`: Claude Code settings: proxy enable/disable/status and hook installation
 - `src/helpers/copilot_models.py`: Copilot model discovery; syncs `copilot-config.yaml` and the `/model` picker
-- `src/helpers/db_tools.py`: PostgreSQL/Redis containers (Podman) and Prisma client generation
+- `src/helpers/db_tools.py`: Prisma client generation and the proxy's database readiness check
 - `src/helpers/cleanup_logs.py`: Removes proxy logs older than 7 days
 - `src/scripts/pwsh/`: The Windows-specific PowerShell scripts (`stop-proxy.ps1` and the scheduled-task scripts below)
 - `pyproject.toml`: Project metadata and dependencies (`make setup` runs `pip install -e .`)
@@ -126,7 +126,7 @@ Python task runner (stdlib only, run through `make`); PowerShell is kept only fo
 ### Windows Task Scheduler Architecture (Optional)
 - `src/scripts/pwsh/install-login-task.ps1`: Registers the Scheduled Task (`make install-task`)
 - `src/scripts/pwsh/task-manager.ps1`: Task lifecycle management (start/stop/status)
-- `src/scripts/pwsh/make-start-wrapper.ps1`: Task action; starts the containers of `services/docker-compose.proxy.yml` and copies the proxy log to `services/logs/`
+- `src/scripts/pwsh/make-start-wrapper.ps1`: Task action; starts the proxy containers of `services/docker-compose/docker-compose.yml` and copies the proxy log to `services/logs/`
 - `src/scripts/pwsh/proxy-compose.ps1`: Podman Compose command shared by the task scripts
 - `src/scripts/pwsh/copilot-login.ps1`: Copilot device login in the proxy container (`make copilot-login`)
 - `src/scripts/pwsh/proxy-rebuild.ps1`, `proxy-rollback.ps1`: Replace the proxy image, or return to the previous one

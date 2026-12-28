@@ -172,7 +172,7 @@ This will:
 - Start the task immediately
 - Verify it's working
 
-The task runs the proxy in Podman containers (`services/docker-compose.proxy.yml`), through
+The task runs the proxy in Podman containers (`services/docker-compose/docker-compose.yml`), through
 `src/scripts/pwsh/make-start-wrapper.ps1`. It needs Podman, `PROXY_PORT`, `PROXY_SSL_CERTFILE`
 and `PROXY_SSL_KEYFILE` in `.env`, and a one-time Copilot login in the container
 (`make copilot-login`); see

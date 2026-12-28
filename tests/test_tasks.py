@@ -31,6 +31,18 @@ class HealthCommandTests(unittest.TestCase):
                 self.assertEqual(self.run_health("proxy-database"), (code, state))
 
 
+class StartCommandTests(unittest.TestCase):
+    def test_start_loads_env_before_launching_litellm(self):
+        with patch.object(tasks, "load_env_file") as load, \
+                patch.object(tasks, "venv_python", return_value=Path("venv/Scripts/python.exe")), \
+                patch.object(tasks, "proxy_server_args", return_value=[]), \
+                patch.object(tasks.subprocess, "run", return_value=MagicMock(returncode=0)) as run, \
+                contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(tasks.start(None), 0)
+        load.assert_called_once()
+        run.assert_called_once()
+
+
 class VenvTests(unittest.TestCase):
     def run_task(self, function, env_exists=False):
         calls = []
@@ -40,24 +52,26 @@ class VenvTests(unittest.TestCase):
                 patch.object(tasks, "venv_python", return_value=Path("venv/Scripts/python.exe")), \
                 patch.object(tasks, "ENV_FILE", env_file), \
                 patch.object(tasks.db_tools, "prisma_generate") as prisma, \
+                patch.object(tasks.db_tools, "ensure_database_credentials") as credentials, \
                 contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(function(None), 0)
-        return calls, prisma
+        return calls, prisma, credentials
 
     def test_venv_creates_the_environment_then_installs_the_project(self):
-        calls, prisma = self.run_task(tasks.venv)
+        calls, prisma, _ = self.run_task(tasks.venv)
         self.assertEqual(calls, [[sys.executable, "-m", "venv", "venv"],
                                  [str(Path("venv/Scripts/python.exe")), "-m", "pip", "install", "-e", "."]])
         prisma.assert_not_called()
 
     def test_setup_adds_prisma_and_env_generation_to_the_venv_steps(self):
-        calls, prisma = self.run_task(tasks.setup)
+        calls, prisma, credentials = self.run_task(tasks.setup)
         self.assertEqual([c[1:] for c in calls], [["-m", "venv", "venv"], ["-m", "pip", "install", "-e", "."],
                                                    ["generate_env.py"]])
         prisma.assert_called_once()
+        credentials.assert_called_once()
 
     def test_setup_keeps_an_existing_env_file(self):
-        calls, _ = self.run_task(tasks.setup, env_exists=True)
+        calls, _, _ = self.run_task(tasks.setup, env_exists=True)
         self.assertEqual(len(calls), 2)
 
 

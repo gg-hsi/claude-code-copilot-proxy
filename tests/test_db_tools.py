@@ -1,4 +1,7 @@
+import contextlib
+import io
 import json
+import os
 import unittest
 from unittest.mock import patch
 
@@ -9,6 +12,19 @@ from helpers.proxy_common import ScriptError
 def reply(status, payload):
     body = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
     return patch.object(db_tools, "request_status", return_value=(status, body))
+
+
+class CredentialTests(unittest.TestCase):
+    def test_adds_only_the_credentials_that_are_missing(self):
+        present = {"POSTGRES_USER": "u", "POSTGRES_DB": "d", "REDIS_PASSWORD": "r"}
+        with patch.dict(os.environ, present), patch.object(db_tools, "load_env_file"), \
+                patch.object(db_tools, "set_env_value") as set_value, contextlib.redirect_stdout(io.StringIO()):
+            os.environ.pop("POSTGRES_PASSWORD", None)
+            db_tools.ensure_database_credentials()
+        set_value.assert_called_once()
+        name, value = set_value.call_args.args
+        self.assertEqual(name, "POSTGRES_PASSWORD")
+        self.assertEqual(len(value), 48)
 
 
 class ProxyDatabaseStateTests(unittest.TestCase):

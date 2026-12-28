@@ -160,20 +160,6 @@ def set_env_value(name: str, value: str, path: Path = ENV_FILE) -> None:
     _write_lines(path, lines, line_ending(text))
 
 
-def disable_env_value(name: str, path: Path = ENV_FILE) -> bool:
-    text = read_text(path).removeprefix("\ufeff")
-    lines = text.splitlines()
-    pattern = re.compile(rf"^\s*{re.escape(name)}\s*=")
-    changed = False
-    for index, line in enumerate(lines):
-        if pattern.match(line):
-            lines[index] = f"# {line}"
-            changed = True
-    if changed:
-        _write_lines(path, lines, line_ending(text))
-    return changed
-
-
 def _replace_file(replacement: Path, replaced: Path, backup: Path | None) -> None:
     if sys.platform == "win32":
         # ReplaceFileW keeps the replaced file's ACL and attributes, unlike os.replace.

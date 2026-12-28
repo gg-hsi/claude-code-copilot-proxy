@@ -15,7 +15,7 @@ $env:PODMAN_COMPOSE_WARNING_LOGS = 'false'
 
 function Invoke-ProxyCompose {
     $envFile = Join-Path $script:ComposeRoot '.env'
-    $composeFile = Join-Path $script:ComposeRoot 'services\docker-compose.proxy.yml'
+    $composeFile = Join-Path $script:ComposeRoot 'services\docker-compose\docker-compose.yml'
     & podman compose --env-file $envFile -f $composeFile @args
 }
 

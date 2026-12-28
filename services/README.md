@@ -6,7 +6,7 @@ This directory contains scripts for running ClaudeCodeProxy as a Windows Schedul
 
 The ClaudeCodeProxy scheduled task provides:
 - **Auto-start on login**: Task starts when you log into Windows (not at boot)
-- **Containerized proxy**: The task starts the proxy, PostgreSQL and Redis containers (`services/docker-compose.proxy.yml`)
+- **Containerized proxy**: The task starts the proxy, PostgreSQL and Redis containers (`services/docker-compose/docker-compose.yml`)
 - **GitHub Copilot authentication**: Full access to your credentials (no auth issues)
 - **Auto-restart**: Automatically restarts on failure (up to 3 times)
 - **Background operation**: Runs hidden without terminal windows
@@ -89,10 +89,8 @@ make uninstall-task
 ### File Structure
 ```
 services/
-├── docker-compose.proxy.yml    # Containers the scheduled task runs
-├── proxy/                      # Proxy image (Dockerfile, entrypoint, corporate CA folder)
-├── docker-compose/             # PostgreSQL and Redis for 'make start'
-│   └── docker-compose.yml
+├── docker-compose/             # Compose file for the proxy containers (see its header)
+│   └── docker-compose.yml      # PostgreSQL, Redis and the proxy containers
 ├── backups/                    # Database backups
 └── logs/                       # Task logs
     └── ClaudeCodeProxy_YYYY-MM-DD.out.log  # Daily rotating logs
@@ -109,7 +107,7 @@ The PowerShell scripts live in `src/scripts/pwsh/`:
 
 ## Database Integration
 
-The task's containers have their own PostgreSQL and Redis, with data in the `copilot-proxy_postgres-data` volume. They are separate from the `litellm-postgres` database that `make start` and the `make db-*` targets use.
+The task's containers have their own PostgreSQL and Redis, with data in the `copilot-proxy_postgres-data` volume.
 
 ### Automatic Startup
 
@@ -133,7 +131,7 @@ make proxy-rollback   # switch back to the image the proxy ran before
 
 **Manual Stop:**
 - `make task-stop` stops the proxy container. PostgreSQL and Redis keep running
-- Stop the whole stack: `podman compose --env-file .env -f services/docker-compose.proxy.yml stop`
+- Stop the whole stack: `podman compose --env-file .env -f services/docker-compose/docker-compose.yml stop proxy postgres redis`
 
 **Health Monitoring:**
 - `make task-status` shows proxy liveness, whether the proxy is connected to its database (`/health/readiness`), and the database container health
@@ -279,7 +277,7 @@ Manages the scheduled task.
 3. **Check logs:** `Get-Content .\logs\ClaudeCodeProxy_$(Get-Date -Format yyyy-MM-dd).out.log -Tail 30`
    - Look for database startup messages
    - Look for LiteLLM startup messages
-4. Check the containers: `podman compose --env-file .env -f services/docker-compose.proxy.yml ps`
+4. Check the containers: `podman compose --env-file .env -f services/docker-compose/docker-compose.yml ps`
 
 ### Task Shows "Running" But Endpoint Down
 1. Check for port conflicts: `netstat -an | findstr :4444`
@@ -288,7 +286,7 @@ Manages the scheduled task.
 
 ### Database Not Starting
 1. Check if Podman is installed and running: `podman ps`
-2. Check the database log: `podman compose --env-file .env -f services/docker-compose.proxy.yml logs postgres`
+2. Check the database log: `podman compose --env-file .env -f services/docker-compose/docker-compose.yml logs postgres`
 
 ### GitHub Authentication Failing
 1. Run `make copilot-login` (it prints how to remove a stored token if you need to log in again)
@@ -331,7 +329,7 @@ The task works alongside existing project tools:
 ### Coexistence
 - **Manual start**: `make start` works when task is stopped
 - **Task start**: Task can run independently
-- **No conflicts**: Both read the same `copilot-config.yaml` and `.env`, but use separate databases
+- **No conflicts**: Both read the same `copilot-config.yaml` and `.env`, and only the task's containers use a database
 
 ### Monitoring
 - **Health checks**: Use existing `make test` command
@@ -343,176 +341,10 @@ The task works alongside existing project tools:
 2. **Auto-start**: Use scheduled task for convenience (auto-starts at login)
 3. **No manual steps**: Just log in and Claude Code works
 
-## PostgreSQL Database Setup
+## Host Proxy Database
 
-The LiteLLM Admin UI requires a PostgreSQL database to store users, API keys, and analytics data. **Database support is optional** - the proxy works without it, but the Admin UI won't be available.
-
-### Quick Start (Enable Database)
-
-**1. Enable database support:**
-```powershell
-make db-enable
-```
-
-This will:
-- Add `POSTGRES_USER`, `POSTGRES_DB`, a random `POSTGRES_PASSWORD` and a random `REDIS_PASSWORD` to `.env` (only if missing; existing values are kept)
-- Start the PostgreSQL 17 and Redis 8 containers and wait until both accept connections
-- Generate the Prisma client
-- Set `DATABASE_URL` in `.env` (derived from the values above); LiteLLM reads it from the environment
-- Set `REDIS_HOST`/`REDIS_PORT` in `.env`; LiteLLM uses Redis for router state and proxy coordination (rate limits, budgets, cache invalidation), which removes the "Redis not configured" warning. Response caching stays off.
-
-**2. Restart LiteLLM proxy:**
-```powershell
-# If using scheduled task
-make task-restart
-
-# If using manual start
-make stop
-make start
-```
-
-LiteLLM applies schema migrations on startup with `prisma migrate deploy`. Run `make db-backup` before upgrading LiteLLM so you have a restore point.
-
-**3. Access Admin UI:**
-- URL: `<proxy URL>/ui/login` (`http://localhost:4444/ui/login` by default; see `PROXY_HOST` and `PROXY_SSL_*` in `.env`)
-- Username: `admin`
-- Password: Your `LITELLM_MASTER_KEY` from `.env` file
-
-### Disable Database Support
-
-If you want to run without the database (no Admin UI):
-
-```powershell
-make db-disable
-make task-restart
-```
-
-This comments out `DATABASE_URL`, `REDIS_HOST` and `REDIS_PORT` in `.env`. Credentials and data are kept.
-
-### Database Management
-
-**Enable/Disable Database:**
-```powershell
-make db-enable    # Enable database support (credentials, container, Prisma client, DATABASE_URL)
-make db-disable   # Disable database support (Admin UI won't work)
-```
-
-**Check database status** (exits non-zero if not running or not accepting connections):
-```powershell
-make db-status
-```
-
-**View database logs:**
-```powershell
-make db-logs
-```
-
-**Stop database:**
-```powershell
-make db-stop
-```
-
-**Backup database:**
-```powershell
-make db-backup
-# Creates backup in: services/backups/litellm_backup_YYYY-MM-DD_HH-mm-ss.sql
-```
-
-**Restore from backup:**
-```powershell
-make db-restore
-# Interactive prompt to select backup file. Stop the proxy first.
-# Runs in a single transaction and stops on the first error, so a failed restore changes nothing.
-```
-
-**Reset database (DANGER):**
-```powershell
-make db-reset
-# Removes all data and container - requires confirmation
-```
-
-**Open PostgreSQL shell:**
-```powershell
-make db-shell
-# Interactive psql session - use \q to exit
-```
-
-### Database Configuration
-
-**Connection Details:**
-- Image: `postgres:17-alpine`
-- Host: `127.0.0.1:5432` (bound to loopback only)
-- Database: `litellm`
-- User: `litellm`
-- Password: Auto-generated in `.env`
-- Connection String: `DATABASE_URL` in `.env` (not printed by the scripts)
-
-**Redis:**
-- Image: `redis:8-alpine` (container `litellm-redis`, no persistence; it only holds transient proxy state)
-- Host: `127.0.0.1:6379` (bound to loopback only)
-- Password: `REDIS_PASSWORD`, auto-generated in `.env`
-
-**Storage Location:**
-- Database files: Podman named volume `postgres-data`
-- Backups: `services/backups/`
-
-**Configuration Files:**
-- `docker-compose/docker-compose.yml` - Podman/Docker Compose configuration
-- `.env` - Database credentials and `DATABASE_URL`
-
-### Troubleshooting Database
-
-**Proxy shuts down immediately after successful startup on Windows:**
-
-LiteLLM's Prisma health watchdog probes the query engine with `os.kill(pid, 0)`.
-On Windows, signal `0` is `CTRL_C_EVENT`, not a harmless process-existence check.
-The shared launcher replaces `os.kill` on Windows with a safe existence check for
-signal `0` (`OpenProcess`/`GetExitCodeProcess`), so the watchdog keeps working
-without interrupting the proxy. Other signals are passed through unchanged.
-
-On a fresh database, PostgreSQL may log missing `_prisma_migrations` or spend views
-while LiteLLM checks for them before creating them. These initial checks alone do
-not indicate a failed migration. Repeated errors after initialization require investigation.
-
-**Database won't start:**
-```powershell
-# Check Podman is running
-podman ps
-
-# Check for port conflicts
-netstat -an | findstr :5432
-
-# View detailed logs
-make db-logs
-```
-
-**Admin UI shows "Not connected to DB":**
-```powershell
-# Verify database is running
-make db-status
-
-# Should show: ✅ Container: Running, ✅ Database: Accepting connections, Proxy enabled: yes
-
-# If "Proxy enabled: no", enable it
-make db-enable
-
-# Restart LiteLLM proxy to reconnect
-make task-restart
-```
-
-**Prisma client errors:**
-```powershell
-# "Client hasn't been generated yet" or "No module named 'prisma.builder'"
-make setup        # Installs the pinned Prisma version (0.11.0)
-make db-enable    # Regenerates the Prisma client
-make task-restart
-```
-
-**Database connection timeout:**
-```powershell
-# Wait for database to be ready (takes 10-30 seconds after start)
-make db-status
-```
+`make start` runs the proxy without a database: `.env` has no database settings, so LiteLLM starts without one. The containerized proxy above has its own PostgreSQL and Redis, separate from
+anything on the host.
 
 ### Using Podman vs Docker
 

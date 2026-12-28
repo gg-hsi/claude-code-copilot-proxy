@@ -36,7 +36,6 @@ blocks the ones below. Keep it in step with this file.
   second "test" copy of the stack: on 2026-12-28, while one was running, the live proxy lost its
   database connection and then restarted. The cause is not confirmed. `make proxy-rebuild` starts
   such a copy too.
-- `make db-*`, `db-enable`, `db-disable` (they act on `litellm-postgres` and `litellm-redis`).
 - `make claude-enable`, `claude-disable`, `update-model-picker`, `install-hooks*` (they change Claude
   Code settings).
 - `make update-config-models PRUNE=1` (removes models). Without `PRUNE=1` it is fine when the task is
@@ -54,7 +53,6 @@ A change to `copilot-config.yaml` applies only after a proxy restart. Say so ins
   of `podman compose config` or `podman inspect` without a `--format` that leaves out the
   environment. `make claude-status` prints the settings file, so do not run it either.
 - Run `down -v` on the `copilot-proxy` project (deletes its database and Copilot login).
-- Run `make db-logs` in the foreground (it follows the log and does not return).
 - Delete, skip or weaken a test to get a pass.
 
 ## Rules for changes

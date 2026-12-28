@@ -14,7 +14,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from helpers import claude_settings, cleanup_logs, copilot_models, db_tools  # noqa: E402
 from helpers.proxy_common import (ENV_FILE, PROJECT_ROOT, PROXY_URL, ScriptError,  # noqa: E402
-                                  parse_env_file, proxy_server_args, request, run_checked, venv_python)
+                                  load_env_file, parse_env_file, proxy_server_args, request, run_checked,
+                                  venv_python)
 
 
 def create_venv() -> Path:
@@ -44,6 +45,7 @@ def setup(_args) -> int:
         run_checked([python, "generate_env.py"], cwd=PROJECT_ROOT)
     else:
         print("OK .env file already exists, skipping generation")
+    db_tools.ensure_database_credentials()
     print("OK Setup complete")
     return 0
 
@@ -62,7 +64,8 @@ def install_claude(_args) -> int:
 def start(_args) -> int:
     print(f"Starting LiteLLM proxy on {PROXY_URL} ...")
     python = venv_python()
-    db_tools.initialize_database_if_enabled()
+    # LiteLLM reads its settings (LITELLM_MASTER_KEY, STORE_MODEL_IN_DB, ...) from the environment.
+    load_env_file()
     env = {**os.environ, "PYTHONUTF8": "1"}
     result = subprocess.run([str(python), str(PROJECT_ROOT / "scripts" / "litellm_launcher.py"), *proxy_server_args()],
                             cwd=PROJECT_ROOT, env=env)
@@ -95,11 +98,6 @@ def health(args) -> int:
         state = db_tools.proxy_database_state()
         print(state)
         return 0 if state == "connected" else 1
-    try:
-        db_tools.load_env_file()
-        return 0 if db_tools.container_running(db_tools.DB_CONTAINER) and db_tools.database_ready() else 1
-    except ScriptError:
-        return 1
 
 
 def _list_models(enabled_only: bool):
@@ -163,7 +161,7 @@ def build_parser() -> argparse.ArgumentParser:
         return sub
 
     add("venv", venv, "Create the local Python venv and install the dependencies")
-    add("setup", setup, "Create the venv, install dependencies, generate the Prisma client and .env")
+    add("setup", setup, "Create the venv, install dependencies, generate the Prisma client, .env and database credentials")
     add("install-claude", install_claude, "Install Claude Code via npm")
     add("start", start, "Start the LiteLLM proxy")
     add("test", test, "Test the proxy connection")
@@ -181,14 +179,8 @@ def build_parser() -> argparse.ArgumentParser:
     add("verify-hooks", _simple(claude_settings.verify_hooks, False), "Verify project hooks")
     add("verify-hooks-global", _simple(claude_settings.verify_hooks, True), "Verify global hooks")
     add("cleanup-logs", _simple(cleanup_logs.cleanup_logs), "Remove proxy logs older than 7 days")
-    add("health", health, "Exit code 0 when the proxy, its database connection, or the database container is healthy"
-        ).add_argument("target", choices=["proxy", "proxy-database", "database"])
-
-    db = add("db", lambda args: db_tools.run_action(args.action), "Manage the PostgreSQL and Redis containers")
-    db.add_argument("action", choices=["start", "stop", "restart", "status", "logs", "backup", "restore",
-                                       "reset", "shell"])
-    add("db-enable", _simple(db_tools.enable_database), "Enable database support")
-    add("db-disable", _simple(db_tools.disable_database), "Disable database support")
+    add("health", health, "Exit code 0 when the proxy or its database connection is healthy"
+        ).add_argument("target", choices=["proxy", "proxy-database"])
     return parser
 
 

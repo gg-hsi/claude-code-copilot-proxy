@@ -5,7 +5,7 @@
 
 .DESCRIPTION
     Task Scheduler launches this script (see install-login-task.ps1). It waits for Podman, starts
-    the proxy containers of services/docker-compose.proxy.yml, and copies the proxy's log to
+    the proxy containers of services/docker-compose/docker-compose.yml, and copies the proxy's log to
     services/logs until the proxy container stops.
 
     The image is built only when it is missing. After a change under services/proxy/, run
@@ -59,7 +59,8 @@ try {
 
     Write-Log 'Starting the proxy containers...'
     $since = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
-    Invoke-ProxyCompose up -d 2>&1 | ForEach-Object { Write-Log "$_" }
+    # Names the proxy, so the host database in the same file stays down. Its dependencies start with it.
+    Invoke-ProxyCompose up -d proxy 2>&1 | ForEach-Object { Write-Log "$_" }
     if ($LASTEXITCODE -ne 0) { throw "podman compose up failed with exit code $LASTEXITCODE" }
 
     $id = Get-ProxyContainerId 'proxy'
