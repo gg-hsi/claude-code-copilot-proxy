@@ -1,9 +1,284 @@
+general_settings:
+  trusted_proxy_ranges: []
+litellm_settings:
+  anthropic_prompt_caching_ttl: 1h
+  drop_params: true
+  enable_anthropic_prompt_caching: true
 model_list:
-  - model_name: gpt-4
-    litellm_params:
-      model: github_copilot/gpt-4
-      extra_headers: {"Editor-Version": "vscode/1.85.1", "Copilot-Integration-Id": "vscode-chat"}
-  - model_name: claude-sonnet-4
-    litellm_params:
-      model: github_copilot/claude-sonnet-4
-      extra_headers: {"Editor-Version": "vscode/1.85.1", "Copilot-Integration-Id": "vscode-chat"}
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/claude-fable-5.1
+  model_name: claude-fable-5.1
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/claude-haiku-5.5
+  model_name: claude-haiku-5.5
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/claude-opus-5
+  model_name: claude-opus-5
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/claude-sonnet-5.5
+  model_name: claude-sonnet-5.5
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-5.6-luna
+  model_name: gpt-5.6-luna
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-5.6-sol
+  model_name: gpt-5.6-sol
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-6.1-sol
+  model_name: gpt-6.1-sol
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-6-astra
+  model_name: gpt-6-astra
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-6-sol
+  model_name: gpt-6-sol
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-4o-mini-2024-07-18
+  model_name: gpt-4o-mini-2024-07-18
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-4o-2024-11-20
+  model_name: gpt-4o-2024-11-20
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-4o-2024-08-06
+  model_name: gpt-4o-2024-08-06
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/claude-haiku-4.5
+  model_name: claude-haiku-4.5
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-4.1-2025-04-14
+  model_name: gpt-4.1-2025-04-14
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-3.5-turbo-0613
+  model_name: gpt-3.5-turbo-0613
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-4
+  model_name: gpt-4
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-4-0613
+  model_name: gpt-4-0613
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-4o-2024-05-13
+  model_name: gpt-4o-2024-05-13
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-4-o-preview
+  model_name: gpt-4-o-preview
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-4.1
+  model_name: gpt-4.1
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-3.5-turbo
+  model_name: gpt-3.5-turbo
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-4o-mini
+  model_name: gpt-4o-mini
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-4o
+  model_name: gpt-4o
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-6.2-sol
+  model_name: gpt-6.2-sol
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-6.3-astra
+  model_name: gpt-6.3-astra
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/claude-opus-5.5
+  model_name: claude-opus-5.5
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/claude-sonnet-5
+  model_name: claude-sonnet-5
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gemini-3.8-flash
+  model_name: gemini-3.8-flash
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gemini-4-argon
+  model_name: gemini-4-argon
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gemini-4-carbon
+  model_name: gemini-4-carbon
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gemini-4-hydrogen
+  model_name: gemini-4-hydrogen
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gemini-4-neon
+  model_name: gemini-4-neon
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-5.3-codex
+  model_name: gpt-5.3-codex
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-5.6-luna-utility
+  model_name: gpt-5.6-luna-utility
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-6.1-terra
+  model_name: gpt-6.1-terra
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-6-luna
+  model_name: gpt-6-luna
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gpt-6.2-astra
+  model_name: gpt-6.2-astra
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/grok-4.6
+  model_name: grok-4.6
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/grok-4.7
+  model_name: grok-4.7
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/kimi-k3
+  model_name: kimi-k3
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/mai-code-1.1-flash
+  model_name: mai-code-1.1-flash
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/mai-code-2-flash
+  model_name: mai-code-2-flash
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/mai-code-2
+  model_name: mai-code-2
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/claude-sonnet-5.6
+  model_name: claude-sonnet-5.6
+- litellm_params:
+    extra_headers:
+      Editor-Version: vscode/1.85.1
+      copilot-integration-id: vscode-chat
+    model: github_copilot/gemini-helium
+  model_name: gemini-helium
+router_settings:
+  num_retries: 2
+  redis_host: os.environ/REDIS_HOST
+  redis_password: os.environ/REDIS_PASSWORD
+  redis_port: os.environ/REDIS_PORT
+  retry_after: 0
+  routing_strategy: simple-shuffle

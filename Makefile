@@ -1,128 +1,215 @@
 # Simplified Makefile for Claude Code over GitHub Copilot model endpoints
 
-.PHONY: help setup install-claude start stop clean test verify claude-enable claude-disable claude-status list-models list-models-enabled
+.PHONY: help venv venv-activate setup install-claude start stop test check test-scripts test-launcher test-model-picker test-config-models claude-enable claude-disable claude-status list-models list-models-enabled update-model-picker update-config-models add-models install-task uninstall-task task-start task-stop task-restart task-status proxy-status copilot-login proxy-rebuild proxy-rollback install-hooks install-hooks-global verify-hooks verify-hooks-global cleanup-logs
+
+PYTHON ?= python
+TASKS = $(PYTHON) scripts/tasks.py
+# Lets the scripts and tests import the modules under src/ (helpers)
+export PYTHONPATH := $(CURDIR)/src
+PWSH_FILE = pwsh -NoProfile -ExecutionPolicy Bypass -File
 
 # Default target
 help:
-	@echo "Available targets:"
-	@echo "  make install-claude - Install Claude Code desktop application"
-	@echo "  make setup         - Set up virtual environment and dependencies"
+	@echo "Setup:"
+	@echo "  make venv          - Create the local Python venv (./venv) and install the dependencies"
+	@echo "  make venv-activate - Show how to activate the venv in your terminal"
+	@echo "  make setup         - venv + Prisma client + .env and database credentials (first-time setup)"
+	@echo "  make install-claude - Install Claude Code via npm"
+	@echo ""
+	@echo "Proxy:"
 	@echo "  make start         - Start LiteLLM proxy server"
+	@echo "  make stop          - Stop the proxy started by make start"
 	@echo "  make test          - Test the proxy connection"
-	@echo "  make claude-enable - Configure Claude Code to use local proxy"
-	@echo "  make claude-status - Show current Claude Code configuration"
+	@echo "  make cleanup-logs  - Remove proxy log files older than 7 days"
+	@echo ""
+	@echo "Claude Code configuration:"
+	@echo "  make claude-enable  - Configure Claude Code to use local proxy"
+	@echo "  make claude-status  - Show current Claude Code configuration"
 	@echo "  make claude-disable - Restore Claude Code to default settings"
-	@echo "  make stop          - Stop running processes"
+	@echo ""
+	@echo "Models:"
 	@echo "  make list-models        - List all GitHub Copilot models"
-	@echo "  make list-models-enabled - List only enabled GitHub Copilot models"
+	@echo "  make list-models-enabled - List only enabled models"
+	@echo "  make update-config-models - Add listed Copilot models to copilot-config.yaml (PRUNE=1 also removes unlisted ones)"
+	@echo "  make add-models         - Add enabled Copilot models missing from copilot-config.yaml"
+	@echo "  make update-model-picker - Update copilot-config.yaml, then Claude Code's model picker, then run the model tests"
+	@echo ""
+	@echo "Tests (tests/):"
+	@echo "  make check              - Run all tests and check the scripts, Compose file and config (starts no containers)"
+	@echo "  make test-scripts       - Run all Python tests"
+	@echo "  make test-launcher      - Run the LiteLLM launcher tests"
+	@echo "  make test-model-picker  - Run the model picker tests"
+	@echo "  make test-config-models - Run the copilot-config.yaml sync tests"
+	@echo ""
+	@echo "Claude Code hooks:"
+	@echo "  make install-hooks        - Install hooks for this project"
+	@echo "  make install-hooks-global - Install hooks globally for all projects"
+	@echo "  make verify-hooks         - Verify hooks installation (project)"
+	@echo "  make verify-hooks-global  - Verify hooks installation (global)"
+	@echo ""
+	@echo "Windows Scheduled Task Management:"
+	@echo "  make install-task      - Install ClaudeCodeProxy as login task (requires admin)"
+	@echo "  make task-start        - Start the scheduled task"
+	@echo "  make task-stop         - Stop the scheduled task and the proxy container"
+	@echo "  make task-restart      - Restart the scheduled task"
+	@echo "  make task-status       - Show task status and health"
+	@echo "  make proxy-status      - Show proxy endpoint and database health"
+	@echo "  make copilot-login     - Log the proxy container in to GitHub Copilot"
+	@echo "  make proxy-rebuild     - Rebuild the proxy image, test it, then switch the proxy to it"
+	@echo "  make proxy-rollback    - Switch the proxy back to its previous image"
+	@echo "  make uninstall-task    - Remove scheduled task"
+	@echo ""
+	@echo "  Python: set PYTHON=<interpreter> to override the default 'python' (used to create ./venv)"
 
-# Set up environment
+# Create the local Python virtual environment and install the dependencies (pyproject.toml)
+venv:
+	@$(TASKS) venv
+
+# activate virtual environment
+# Note: make runs recipes in a subshell, so this cannot activate the venv in your terminal.
+venv-activate:
+	@echo To activate the venv, run: .\venv\Scripts\Activate.ps1
+
+# Set up environment (venv, Prisma client, .env)
 setup:
-	@echo "Setting up environment..."
-	@mkdir -p scripts
-	@python3 -m venv venv
-	@./venv/bin/pip install -r requirements.txt
-	@if [ ! -f .env ]; then \
-		echo "Generating .env file..."; \
-		python3 generate_env.py; \
-	else \
-		echo "✓ .env file already exists, skipping generation"; \
-	fi
-	@echo "✓ Setup complete"
+	@$(TASKS) setup
 
 # Install Claude Code desktop application
 install-claude:
-	@echo "Installing Claude Code desktop application..."
-	@if command -v npm >/dev/null 2>&1; then \
-		echo "Installing Claude Code via npm..."; \
-		npm install -g @anthropic-ai/claude-code && echo "✓ Claude Code installed successfully" && \
-		echo "💡 You can now run 'make claude-enable' to configure it"; \
-	else \
-		echo "❌ npm not found. Please install Node.js and npm first:"; \
-		echo "   https://nodejs.org/"; \
-		echo "   Then run: npm install -g @anthropic-ai/claude-code"; \
-	fi
+	@$(TASKS) install-claude
 
 # Start LiteLLM proxy
 start:
-	@echo "Starting LiteLLM proxy..."
-	@source venv/bin/activate && litellm --config copilot-config.yaml --port 4444
+	@$(TASKS) start
 
-# Stop running processes
+# Stop running processes (Windows-only: finds the proxy process by command line)
 stop:
-	@echo "Stopping processes..."
-	@pkill -f litellm 2>/dev/null || true
-	@echo "✓ Processes stopped"
+	@$(PWSH_FILE) src\scripts\pwsh\stop-proxy.ps1
 
 # Test proxy connection
 test:
-	@echo "Testing proxy connection..."
-	@curl -X POST http://localhost:4444/chat/completions \
-		-H "Content-Type: application/json" \
-		-H "Authorization: Bearer $$(grep LITELLM_MASTER_KEY .env | cut -d'=' -f2 | tr -d '\"')" \
-		-d '{"model": "gpt-4", "messages": [{"role": "user", "content": "Hello"}]}'
-	@echo ""
-	@echo "✅ Test completed successfully!"
+	@$(TASKS) test
 
-# Configure Claude Code to use local proxy
+test-launcher:
+	@$(PYTHON) -m unittest discover -s tests -p test_litellm_launcher.py
+
+# Unit tests, then checks of the files they do not cover
+check: test-scripts
+	@$(PWSH_FILE) src\scripts\pwsh\check.ps1
+
+# Run every Python test under tests/
+test-scripts:
+	@$(PYTHON) -m unittest discover -s tests -p "test_*.py"
+
+test-model-picker:
+	@$(PYTHON) -m unittest discover -s tests -p "test_model_picker.py"
+
+test-config-models:
+	@$(PYTHON) -m unittest discover -s tests -p "test_config_models.py"
+
 claude-enable:
-	@echo "Configuring Claude Code to use local proxy..."
-	@if [ ! -f .env ]; then echo "❌ .env file not found. Run 'make setup' first."; exit 1; fi
-	@MASTER_KEY=$$(grep LITELLM_MASTER_KEY .env | cut -d'=' -f2 | tr -d '"'); \
-	if [ -z "$$MASTER_KEY" ]; then echo "❌ LITELLM_MASTER_KEY not found in .env"; exit 1; fi; \
-	if [ -f ~/.claude/settings.json ]; then \
-		cp ~/.claude/settings.json ~/.claude/settings.json.backup.$$(date +%Y%m%d_%H%M%S); \
-		echo "📁 Backed up existing settings to ~/.claude/settings.json.backup.$$(date +%Y%m%d_%H%M%S)"; \
-	fi; \
-	python3 scripts/claude_enable.py "$$MASTER_KEY"
-	@echo "✅ Claude Code configured to use local proxy"
-	@echo "💡 Make sure to run 'make start' to start the LiteLLM proxy server"
+	@$(TASKS) claude-enable
 
-# Restore Claude Code to default settings
 claude-disable:
-	@echo "Restoring Claude Code to default settings..."
-	@if [ -f ~/.claude/settings.json ]; then \
-		cp ~/.claude/settings.json ~/.claude/settings.json.proxy_backup.$$(date +%Y%m%d_%H%M%S); \
-		echo "📁 Backed up proxy settings to ~/.claude/settings.json.proxy_backup.$$(date +%Y%m%d_%H%M%S)"; \
-	fi
-	@if ls ~/.claude/settings.json.backup.* >/dev/null 2>&1; then \
-		LATEST_BACKUP=$$(ls -t ~/.claude/settings.json.backup.* | head -1); \
-		cp "$$LATEST_BACKUP" ~/.claude/settings.json; \
-		echo "✅ Restored settings from $$LATEST_BACKUP"; \
-	else \
-		python3 scripts/claude_disable.py; \
-	fi
+	@$(TASKS) claude-disable
 
-# Show current Claude Code configuration
 claude-status:
-	@echo "Current Claude Code configuration:"
-	@echo "=================================="
-	@if [ -f ~/.claude/settings.json ]; then \
-		echo "📄 Settings file: ~/.claude/settings.json"; \
-		echo ""; \
-		cat ~/.claude/settings.json | python3 -m json.tool 2>/dev/null || cat ~/.claude/settings.json; \
-		echo ""; \
-		if grep -q "localhost:4444" ~/.claude/settings.json 2>/dev/null; then \
-			echo "🔗 Status: Using local proxy"; \
-			if curl -s http://localhost:4444/health >/dev/null 2>&1; then \
-				echo "✅ Proxy server: Running"; \
-			else \
-				echo "❌ Proxy server: Not running (run 'make start')"; \
-			fi; \
-		else \
-			echo "🌐 Status: Using default Anthropic servers"; \
-		fi; \
-	else \
-		echo "📄 No settings file found - using Claude Code defaults"; \
-		echo "🌐 Status: Using default Anthropic servers"; \
-	fi
+	@$(TASKS) claude-status
 
-# List available GitHub Copilot models
 list-models:
-	@echo "Listing available GitHub Copilot models..."
-	@./list-copilot-models.sh
+	@$(TASKS) list-models
 
-# List only enabled models
 list-models-enabled:
-	@echo "Listing enabled GitHub Copilot models..."
-	@./list-copilot-models.sh --enabled-only
+	@$(TASKS) list-models-enabled
+
+update-model-picker: update-config-models
+	@$(TASKS) update-model-picker
+	@$(MAKE) --no-print-directory test-model-picker
+
+update-config-models:
+	@$(TASKS) update-config-models $(if $(PRUNE),--prune)
+	@$(MAKE) --no-print-directory test-config-models
+
+# Add enabled Copilot models that are missing from copilot-config.yaml
+add-models:
+	@echo "Adding enabled GitHub Copilot models to copilot-config.yaml..."
+	@$(TASKS) update-config-models --enabled-only
+
+# Windows Scheduled Task Management
+# Note: These targets only work on Windows and require PowerShell
+
+# Scheduled task targets are Windows-only. Recipes avoid shell-specific syntax
+# (sh `if`/`command -v` or cmd `if`) because make may run them through cmd.exe.
+
+# Install ClaudeCodeProxy as scheduled task
+install-task:
+	@echo "Installing ClaudeCodeProxy as scheduled task (requires admin)..."
+	$(PWSH_FILE) src\scripts\pwsh\install-login-task.ps1
+
+# Start the scheduled task
+task-start:
+	@echo "Starting ClaudeCodeProxy task..."
+	$(PWSH_FILE) src\scripts\pwsh\task-manager.ps1 -Action start
+
+# Stop the scheduled task
+task-stop:
+	@echo "Stopping ClaudeCodeProxy task..."
+	$(PWSH_FILE) src\scripts\pwsh\task-manager.ps1 -Action stop
+
+# Restart the scheduled task
+task-restart:
+	@echo "Restarting ClaudeCodeProxy task..."
+	$(PWSH_FILE) src\scripts\pwsh\task-manager.ps1 -Action restart
+
+# Show task status and health
+task-status:
+	@echo "Checking ClaudeCodeProxy task status..."
+	$(PWSH_FILE) src\scripts\pwsh\task-manager.ps1 -Action status
+
+# Show proxy endpoint and database health (fails if the endpoint is not responding)
+proxy-status:
+	$(PWSH_FILE) src\scripts\pwsh\proxy-status.ps1
+
+# Waits for the proxy container to be online, then runs the GitHub device login in it
+copilot-login:
+	@$(PWSH_FILE) src\scripts\pwsh\copilot-login.ps1
+
+# Builds the image, tries it in a throwaway stack, then switches the proxy to it
+proxy-rebuild:
+	@$(PWSH_FILE) src\scripts\pwsh\proxy-rebuild.ps1
+
+# Switches the proxy back to the image it ran before the last proxy-rebuild
+proxy-rollback:
+	@$(PWSH_FILE) src\scripts\pwsh\proxy-rollback.ps1
+
+# Uninstall the scheduled task
+uninstall-task:
+	@echo "Uninstalling ClaudeCodeProxy task..."
+	pwsh -NoProfile -ExecutionPolicy Bypass -Command "Unregister-ScheduledTask -TaskName ClaudeCodeProxy -Confirm:$$false"
+	@echo "✓ Task uninstalled"
+
+# Install PowerShell hooks
+install-hooks:
+	@echo "Installing PowerShell hooks..."
+	@$(TASKS) install-hooks
+
+# Install PowerShell hooks globally
+install-hooks-global:
+	@echo "Installing PowerShell hooks globally..."
+	@$(TASKS) install-hooks-global
+
+# Verify hooks installation
+verify-hooks:
+	@echo "Verifying hooks installation..."
+	@$(TASKS) verify-hooks
+
+# Verify global hooks installation
+verify-hooks-global:
+	@echo "Verifying global hooks installation..."
+	@$(TASKS) verify-hooks-global
+
+# Clean up old log files (keep last 7 days)
+cleanup-logs:
+	@echo "Cleaning up old log files..."
+	@$(TASKS) cleanup-logs
+	@echo "✓ Log cleanup complete"
