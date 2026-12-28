@@ -5,6 +5,12 @@
 # Backup directories
 backups/
 
+# Python packaging metadata (created by pip install -e .)
+*.egg-info/
+
+# Config backups written by make update-config-models (contain secrets)
+copilot-config.yaml.modelconfig_backup.*
+
 # Python
 __pycache__/
 *.py[cod]
@@ -17,3 +23,16 @@ ENV/
 .venv/
 pip-log.txt
 pip-delete-this-directory.txt
+
+# Windows Task files
+services/logs/
+
+# PostgreSQL Database files
+services/docker-compose/postgres-data/
+services/backups/
+.playwright-mcp/page-*.yml
+$USERPROFILE/.config/containers
+
+# Corporate root CA(s) for the Docker proxy (services/proxy/entrypoint.sh); keep the .gitkeep placeholder
+services/proxy/corp-ca/*
+!services/proxy/corp-ca/.gitkeep

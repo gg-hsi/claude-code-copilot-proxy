@@ -1,0 +1,2 @@
+# Ensure shell scripts use Unix line endings (LF) for Git Bash compatibility
+*.sh text eol=lf
