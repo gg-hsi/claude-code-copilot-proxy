@@ -1,0 +1,10 @@
+# Used only by src/scripts/pwsh/proxy-rebuild.ps1, for its test stack. When the Podman VM runs out of
+# memory, the kernel then kills the test stack before the live containers, which run at 200.
+# See "Memory and kill order" in services/README.md.
+services:
+  postgres:
+    oom_score_adj: 650
+  redis:
+    oom_score_adj: 650
+  proxy:
+    oom_score_adj: 650

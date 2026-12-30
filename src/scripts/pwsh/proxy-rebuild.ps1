@@ -11,6 +11,10 @@
 
     The throwaway stack starts with an empty database, so it does not test upgrading the data.
 
+    It stops before building when the Podman VM has less than 1.5 GiB of memory available. The
+    throwaway stack runs with a higher oom_score_adj than the proxy, so that the kernel kills it
+    first when memory runs out.
+
 .EXAMPLE
     pwsh src\scripts\pwsh\proxy-rebuild.ps1
 #>
@@ -23,6 +27,7 @@ $image = 'claude-copilot-proxy:local'
 $previous = 'claude-copilot-proxy:previous'
 $testProject = 'copilot-proxy-rebuild-test'
 $failureLog = 'services/logs/proxy-rebuild-failed.log'
+$requiredMemoryGiB = 1.5
 
 function Save-ProxyLog {
     param([string]$Container)
@@ -37,6 +42,17 @@ if (-not $live -or -not $database -or (podman inspect $database --format '{{.Sta
     Stop-WithError 'The proxy stack is not running. Start it with: make task-start'
 }
 $runningImage = podman inspect $live --format '{{.Image}}'
+
+# The build and the throwaway stack run beside the proxy. 'podman info' reports free memory, not
+# available memory, so the figure is read in the database container, which shows the VM's.
+$meminfo = (podman exec $database cat /proc/meminfo) -join "`n"
+if ($LASTEXITCODE -ne 0 -or $meminfo -notmatch '(?m)^MemAvailable:\s+(\d+) kB') {
+    Stop-WithError 'Cannot read the available memory of the Podman VM. Nothing was changed.'
+}
+$availableGiB = [long]$Matches[1] / 1MB   # KiB / 1024^2
+if ($availableGiB -lt $requiredMemoryGiB) {
+    Stop-WithError ('Only {0:N2} GiB of memory is available in the Podman VM; a rebuild needs {1:N2} GiB. Closing Claude Code sessions stops any SonarQube containers and frees their memory. Nothing was changed.' -f $availableGiB, $requiredMemoryGiB)
+}
 
 Write-Host 'Building the image...'
 Invoke-ProxyCompose build proxy
@@ -69,7 +85,7 @@ try {
     $savedPort = $env:PROXY_PORT
     $env:PROXY_PORT = $freePort
     try {
-        Invoke-ProxyCompose -p $testProject up -d proxy
+        Invoke-ProxyCompose -f services/docker-compose/rebuild-test.override.yml -p $testProject up -d proxy
         if ($LASTEXITCODE -ne 0) { throw 'The test stack did not start.' }
         $test = Invoke-ProxyCompose -p $testProject ps -a -q proxy 2>$null | Select-Object -First 1
         if (-not (Wait-ProxyHealthy $test)) {

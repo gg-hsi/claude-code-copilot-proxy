@@ -40,6 +40,7 @@ Execute Makefile commands for the Claude Code over GitHub Copilot proxy setup.
 - `task-start` - Start the scheduled task
 - `task-stop` - Stop the scheduled task
 - `task-restart` - Restart the scheduled task
+- `proxy-restart` - Restart the proxy container only
 - `task-status` - Check task status and health
 - `uninstall-task` - Remove scheduled task
 - `logs` - View today's logs
@@ -82,6 +83,7 @@ When invoked with an action argument (e.g., `/make start`), execute the correspo
 - `task-start` → `make task-start`
 - `task-stop` → `make task-stop`
 - `task-restart` → `make task-restart`
+- `proxy-restart` → `make proxy-restart`
 - `task-status` → `make task-status`
 - `uninstall-task` → `make uninstall-task`
 

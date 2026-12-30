@@ -70,6 +70,19 @@ class ModelPickerTests(unittest.TestCase):
         self.assertEqual(len(self.backups()), 1)
         self.assertEqual(result.backup.read_bytes().decode("utf-8"), ORIGINAL)
 
+    def test_copilot_labels_replace_only_default_labels(self):
+        self.write('{"modelPicker":{"options":[{"model":"alpha","label":"alpha"},{"model":"beta","label":"Mine"},'
+                   '{"model":"delta","label":"delta (copilot)"}]}}')
+
+        copilot_models.update_picker(["alpha", "beta", "gamma", "delta"],
+                                     {"alpha": "copilot/alpha", "beta": "copilot/beta", "gamma": "copilot/gamma",
+                                      "delta": "copilot/delta"})
+
+        options = json.loads(self.read())["modelPicker"]["options"]
+        self.assertEqual(options, [{"model": "alpha", "label": "copilot/alpha"}, {"model": "beta", "label": "Mine"},
+                                   {"model": "gamma", "label": "copilot/gamma"},
+                                   {"model": "delta", "label": "copilot/delta"}])
+
     def test_second_run_changes_nothing_and_creates_no_backup(self):
         self.write(ORIGINAL)
         copilot_models.update_picker(["alpha", "beta"])
