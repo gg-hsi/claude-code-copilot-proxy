@@ -53,7 +53,7 @@ make check               # Unit tests plus script, Compose file and config check
 make stop                # Stop proxy server
 make claude-disable      # Restore original Claude Code settings
 make list-models         # List available GitHub Copilot models
-make update-config-models # Add listed Copilot models to copilot-config.yaml (PRUNE=1 removes unlisted)
+make update-config-models # Add listed GitHub Copilot and NVIDIA models to copilot-config.yaml (PRUNE=1 removes unlisted)
 make update-model-picker  # Update copilot-config.yaml, then Claude Code's /model picker
 ```
 
@@ -89,6 +89,7 @@ make task-stop                          # Stop task
 make copilot-login                      # GitHub device login in the proxy container (once)
 make proxy-rebuild                      # After changes under services/proxy: build, test, switch
 make proxy-rollback                     # Back to the image the proxy ran before
+make proxy-restart                      # Restart the proxy container only, after copilot-config.yaml or .env changes
 
 # Task removal (run as Administrator)
 make uninstall-task
@@ -130,6 +131,7 @@ Python task runner (stdlib only, run through `make`); PowerShell is kept only fo
 - `src/scripts/pwsh/proxy-compose.ps1`: Podman Compose command shared by the task scripts
 - `src/scripts/pwsh/copilot-login.ps1`: Copilot device login in the proxy container (`make copilot-login`)
 - `src/scripts/pwsh/proxy-rebuild.ps1`, `proxy-rollback.ps1`: Replace the proxy image, or return to the previous one
+- `src/scripts/pwsh/proxy-restart.ps1`: Restarts only the proxy container and waits until it is healthy (`make proxy-restart`)
 - Task Scheduler entry: Runs on user login with full credential access
 
 ## Development Workflow

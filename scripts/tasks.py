@@ -112,13 +112,22 @@ def _warn_stale(stale: list[str]) -> None:
           "Run 'make update-config-models PRUNE=1' to remove them.", file=sys.stderr)
 
 
+def _nvidia_models() -> list[str] | None:
+    ids = copilot_models.fetch_nvidia_models()
+    if ids is None:
+        print("NVIDIA_NIM_API_KEY is not set in .env, so NVIDIA models were not checked.", file=sys.stderr)
+    return ids
+
+
 def update_config_models(args) -> int:
     ids = copilot_models.model_ids(copilot_models.fetch_models(args.enabled_only))
-    result = copilot_models.update_config(ids, prune=args.prune)
+    nvidia_ids = _nvidia_models()
+    result = copilot_models.update_config(ids, prune=args.prune, nvidia_ids=nvidia_ids)
+    total = len(ids) + len(nvidia_ids or [])
     if not result.changed:
         if result.stale:
             _warn_stale(result.stale)
-        print(f"copilot-config.yaml already contains all {len(ids)} listed GitHub Copilot model(s).")
+        print(f"copilot-config.yaml already contains all {total} listed model(s).")
         return 0
     if result.stale and not args.prune:
         _warn_stale(result.stale)
@@ -129,17 +138,19 @@ def update_config_models(args) -> int:
 
 
 def update_model_picker(_args) -> int:
-    ids = copilot_models.model_ids(copilot_models.fetch_models())
-    result = copilot_models.update_picker(ids)
+    copilot_ids = copilot_models.model_ids(copilot_models.fetch_models())
+    ids = copilot_ids + (_nvidia_models() or [])
+    labels = {model_id: f"copilot/{model_id}" for model_id in copilot_ids}
+    result = copilot_models.update_picker(ids, labels)
     if not result.changed:
-        print(f"Model picker already matches {len(ids)} GitHub Copilot model(s).")
+        print(f"Model picker already matches {len(ids)} model(s).")
         return 0
     if result.removed:
-        print(f"WARNING: Removed {len(result.removed)} existing picker model(s) not returned by the model list.",
+        print(f"WARNING: Removed {len(result.removed)} existing picker model(s) not returned by the model lists.",
               file=sys.stderr)
     if result.backup:
         print(f"Backed up previous settings to {result.backup}.")
-    print(f"Updated {result.path} with {len(ids)} GitHub Copilot model(s).")
+    print(f"Updated {result.path} with {len(ids)} model(s) from GitHub Copilot and NVIDIA.")
     print("Models must also be enabled and configured in copilot-config.yaml for the proxy to serve them.")
     return 0
 

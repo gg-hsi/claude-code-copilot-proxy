@@ -73,6 +73,10 @@ services:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set (run make setup)}
       # Needed to load the models and MCP servers that are stored in the database.
       STORE_MODEL_IN_DB: ${STORE_MODEL_IN_DB:-False}
+      # Key for the nvidia_nim models in copilot-config.yaml; empty keeps those models unavailable.
+      NVIDIA_NIM_API_KEY: ${NVIDIA_NIM_API_KEY:-}
+      # Key for web search (search_tools in copilot-config.yaml); empty makes searches fail.
+      TAVILY_API_KEY: ${TAVILY_API_KEY:-}
       # LiteLLM serves HTTPS with the two files mounted below.
       SSL_CERTFILE_PATH: /certs/proxy.crt
       SSL_KEYFILE_PATH: /certs/proxy.key

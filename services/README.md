@@ -1,376 +1,142 @@
-# ClaudeCodeProxy Windows Scheduled Task
+# ClaudeCodeProxy stack (services/)
 
-This directory contains scripts for running ClaudeCodeProxy as a Windows Scheduled Task that starts automatically when you log in.
+This directory holds the containerized ClaudeCodeProxy stack that a Windows Scheduled Task starts when you log in: the Compose file, the proxy image build context, database backups and task logs. The PowerShell scripts that manage the task and the stack are in `src/scripts/pwsh/`.
 
-## Overview
+## Contents
 
-The ClaudeCodeProxy scheduled task provides:
-- **Auto-start on login**: Task starts when you log into Windows (not at boot)
-- **Containerized proxy**: The task starts the proxy, PostgreSQL and Redis containers (`services/docker-compose/docker-compose.yml`)
-- **GitHub Copilot authentication**: Full access to your credentials (no auth issues)
-- **Auto-restart**: Automatically restarts on failure (up to 3 times)
-- **Background operation**: Runs hidden without terminal windows
-- **User context**: Runs with your permissions and environment
-
-## Why Scheduled Task Instead of Windows Service?
-
-**The Problem with Windows Services:**
-- Services start at boot, **before you log in**
-- Your GitHub Copilot credentials are only accessible **after login**
-- This causes authentication failures after every reboot
-
-**Scheduled Task Solution:**
-- Triggers **at user logon** (perfect timing)
-- Has full access to your user profile and GitHub credentials
-- No authentication issues after reboot
-
-## Quick Start
-
-### Prerequisites
-- Windows 10/11 or Windows Server 2016+
-- PowerShell Core (pwsh) installed
-- Administrator privileges for installation
-- Completed project setup (run `make setup` first)
-- Podman with a running machine and a Compose provider (`podman compose`)
-- `PROXY_PORT`, `PROXY_SSL_CERTFILE` and `PROXY_SSL_KEYFILE` set in `.env`
-- GitHub Copilot login done once in the container (`make copilot-login`, after the task has started)
-
-### Installation
-```powershell
-# Run as Administrator, from the project root
-make install-task
-```
-
-This will:
-1. Replace any existing ClaudeCodeProxy scheduled task
-2. Create a Scheduled Task with "At logon" trigger
-3. Start the task immediately
-4. Verify it's working
-
-The task runs `src/scripts/pwsh/make-start-wrapper.ps1`. If the task was installed
-before that script moved from `services/`, run `make install-task` again to
-register the new path.
-
-### Basic Operations
-```powershell
-# Start the task
-make task-start
-
-# Check task status
-make task-status
-
-# Restart the task
-make task-restart
-
-# Stop the task
-make task-stop
-```
-
-### Uninstallation
-```powershell
-# Run as Administrator
-Unregister-ScheduledTask -TaskName ClaudeCodeProxy -Confirm:$false
-```
-
-Or use Make:
-```bash
-make uninstall-task
-```
-
-## Task Architecture
-
-### Components
-- **Scheduled Task**: Windows Task Scheduler entry
-- **Wrapper Script**: PowerShell script that starts the containers and copies the proxy log
-- **Task Manager**: Simple script for task lifecycle management
-- **Containers**: Proxy, PostgreSQL and Redis (Compose project `copilot-proxy`)
-- **Log Files**: LiteLLM output in services/logs/
-
-### File Structure
 ```
 services/
-├── docker-compose/             # Compose file for the proxy containers (see its header)
-│   └── docker-compose.yml      # PostgreSQL, Redis and the proxy containers
-├── backups/                    # Database backups
-└── logs/                       # Task logs
-    └── ClaudeCodeProxy_YYYY-MM-DD.out.log  # Daily rotating logs
+├── README.md                   # This file
+├── docker-compose/
+│   └── docker-compose.yml      # Defines the postgres, redis and proxy containers (project copilot-proxy)
+├── proxy/
+│   ├── Dockerfile              # Builds the LiteLLM proxy image
+│   ├── entrypoint.sh           # Adds the corporate root CAs to the CA bundle, then starts the command
+│   └── corp-ca/                # Optional corporate root CA files (.pem, .crt), mounted read-only at /corp-ca
+│       └── .gitkeep            # Keeps the empty folder in git
+├── backups/                    # Database dumps made by make proxy-rebuild (git-ignored)
+└── logs/                       # Output of the task: one out log per day, plus error logs
+    ├── ClaudeCodeProxy_YYYY-MM-DD.out.log   # Task and proxy output for the day
+    └── ClaudeCodeProxy_YYYY-MM-DD.err.log   # Exceptions from the task script (only when one occurs)
 ```
 
-The PowerShell scripts live in `src/scripts/pwsh/`:
-```
-├── install-login-task.ps1      # Registers the scheduled task (make install-task)
-├── task-manager.ps1            # Task management script (includes DB health checks)
-├── make-start-wrapper.ps1      # Task action: starts the containers, log cleanup, log copy
-├── proxy-compose.ps1           # Podman Compose command shared by the task scripts
-└── stop-proxy.ps1              # Stops the proxy started by make start
-```
+## docker-compose/
 
-## Database Integration
+`docker-compose.yml` is the Compose file for the stack. It uses the Compose project name `copilot-proxy`, and you run it from the repository root so Compose reads `.env`.
 
-The task's containers have their own PostgreSQL and Redis, with data in the `copilot-proxy_postgres-data` volume.
+| Service | Image | Role | Storage |
+|---|---|---|---|
+| `postgres` | `postgres:17-alpine` | Database for the proxy | volume `postgres-data` |
+| `redis` | `redis:8-alpine` | Redis for the proxy, password-protected | none |
+| `proxy` | built from `proxy/` as `claude-copilot-proxy:local` | LiteLLM proxy, HTTPS on port 443 in the container | volume `copilot-auth` |
 
-### Automatic Startup
+- `proxy` starts only after `postgres` and `redis` report healthy.
+- The proxy is published only on `127.0.0.1:PROXY_PORT`, so it is reachable from this machine only.
+- All containers use the restart policy `unless-stopped`.
+- The proxy's liveness probe calls `/health/liveliness` every 30 seconds.
+- The proxy mounts from the host, read-only: `copilot-config.yaml` at the repository root (model list edits apply after a proxy restart), `corp-ca/`, and the certificate and key named in `.env`.
+- The sysctl `net.ipv4.ip_unprivileged_port_start=443` lets the proxy's non-root user listen on port 443.
 
-When the task starts:
-1. Waits up to 10 minutes for Podman, and starts the Podman machine itself if it is still not answering after 90 seconds
-2. Runs `podman compose up -d`, which waits for PostgreSQL and Redis to be healthy before starting the proxy
-3. Copies the proxy log to `services/logs/` until the proxy container stops
+**Values the Compose file reads from `.env`:** `PROXY_PORT`, `PROXY_SSL_CERTFILE`, `PROXY_SSL_KEYFILE`, `LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `REDIS_PASSWORD`. Compose stops with an error if one is missing. `make setup` creates the generated ones. `STORE_MODEL_IN_DB` is optional and defaults to `False`. `NVIDIA_NIM_API_KEY` is optional and defaults to empty; the proxy needs it for the `nvidia_nim/` models in `copilot-config.yaml`. `TAVILY_API_KEY` is optional and defaults to empty; the proxy needs it for web search.
 
-LiteLLM then applies pending schema migrations with `prisma migrate deploy` (non-destructive).
+**Web search:** GitHub Copilot has no web search, so for Copilot models the proxy sends Claude Code's searches to the Tavily Search API (`websearch_interception` and `search_tools` in `copilot-config.yaml`). The search query leaves your machine for Tavily. Get a key at `app.tavily.com`, add `TAVILY_API_KEY=<key>` to `.env`, then run `make task-restart`, which recreates the `proxy` container with the new value.
 
-The image is built only when it is missing. After a change under `services/proxy/`, with the stack running:
+**Volumes** (Compose prefixes the names with `copilot-proxy_`):
+- `postgres-data`: the database files. `down -v` deletes this volume and the Copilot login, so never run it on the live project.
+- `copilot-auth`: the GitHub Copilot token, at `/data/github-copilot/access-token`. Created by `make copilot-login`.
+
+Useful commands (run from the repository root):
 
 ```powershell
-make proxy-rebuild    # build, back up the database, try the image in a throwaway stack, then switch
-make proxy-rollback   # switch back to the image the proxy ran before
+podman compose --env-file .env -f services/docker-compose/docker-compose.yml ps
+podman compose --env-file .env -f services/docker-compose/docker-compose.yml logs postgres
+podman compose --env-file .env -f services/docker-compose/docker-compose.yml stop proxy postgres redis
 ```
 
-`make proxy-rebuild` keeps or restores the running image when the new one does not become healthy. Database dumps go to `services/backups/`. Neither target restores the database.
+The Compose file works with both Podman and Docker. The scripts call `podman compose`.
 
-### Database Lifecycle
+## proxy/
 
-**Manual Stop:**
-- `make task-stop` stops the proxy container. PostgreSQL and Redis keep running
-- Stop the whole stack: `podman compose --env-file .env -f services/docker-compose/docker-compose.yml stop proxy postgres redis`
+**`Dockerfile`** builds the proxy image:
+- Base image `python:3.14-slim-trixie`. LiteLLM and Prisma versions are pinned in the `ARG` lines, kept in step with `pyproject.toml`.
+- Generates the Prisma client at build time. The image holds no project files and no secrets: the config and the database and proxy settings arrive at run time from `docker-compose/`.
+- Runs as the non-root user `app`.
+- Serves HTTPS on port 443 when `SSL_CERTFILE_PATH` and `SSL_KEYFILE_PATH` name mounted files, which the Compose file sets.
+- Default command: `litellm --config /app/copilot-config.yaml --host 0.0.0.0 --port 443`.
 
-**Health Monitoring:**
-- `make task-status` shows proxy liveness, whether the proxy is connected to its database (`/health/readiness`), and the database container health
+**`entrypoint.sh`** runs before that command. It copies the system CA bundle to `/tmp/ca-bundle.pem`, appends every `*.pem` and `*.crt` file in `/corp-ca`, and points `SSL_CERT_FILE` at the result. Use this when corporate TLS inspection re-signs GitHub traffic: export the root CA from the host's trust store as PEM and put it in `corp-ca/`.
 
-## Logging
+**`corp-ca/`** is empty by default, and the folder may stay empty. Git ignores everything in it except `.gitkeep`.
 
-### Log Files
+**Rebuilding the image:** the image is built only when it is missing. After a change under `proxy/`, run:
 
-The scheduled task creates **date-based log files** that rotate automatically:
-
-**Current Logs (Updated Daily):**
-- `logs/ClaudeCodeProxy_YYYY-MM-DD.out.log` - All output (stdout + stderr combined)
-  - Database startup messages (if configured)
-  - LiteLLM startup messages
-  - Request logs
-  - Error messages
-  - Status updates
-
-**Example:** `ClaudeCodeProxy_2026-04-22.out.log`
-
-**Legacy Files (Obsolete):**
-- `logs/ClaudeCodeProxy.wrapper.log` - Old WinSW operational log (no longer updated)
-- `logs/ClaudeCodeProxy_2026-04-20.*.log` - Logs from WinSW service testing phase
-
-### Log Rotation
-
-Logs automatically rotate **daily at midnight**:
-- New log file created each day with current date
-- Old log files preserved indefinitely (manual cleanup recommended)
-- File naming: `ClaudeCodeProxy_YYYY-MM-DD.out.log`
-
-### Log Format
-
-**Clean, ANSI-free output:**
-- No color codes or escape sequences (removed by the wrapper script)
-- Plain text, readable in any editor
-- UTF-8 encoded for Unicode support
-
-**Example log entries:**
-```
-LiteLLM: Proxy initialized with Config, Set models:
-    gpt-4
-    claude-sonnet-4
-INFO:     Uvicorn running on https://0.0.0.0:443 (Press CTRL+C to quit)
-INFO:     127.0.0.1:54657 - "POST /v1/messages?beta=true HTTP/1.1" 200 OK
-```
-
-### Viewing Logs
-
-**Check latest entries:**
 ```powershell
-# View last 20 lines of today's log
+make proxy-rebuild    # build, back up the database, test the image in a throwaway stack, then switch
+make proxy-rollback   # switch back to the image the proxy ran before (claude-copilot-proxy:previous)
+```
+
+`proxy-rebuild` keeps or restores the running image if the new one does not become healthy. Neither target restores the database.
+
+## backups/
+
+`make proxy-rebuild` writes a database dump here before it switches the image:
+
+- File name: `copilot-proxy-YYYYMMDD-HHMMSS.dump`
+- Format: PostgreSQL custom format (`pg_dump -Fc`) of the `POSTGRES_DB` database. Restore it with `pg_restore`.
+- Git ignores this folder. The dumps contain database contents, so keep them private.
+
+## logs/
+
+**Files:**
+- `ClaudeCodeProxy_YYYY-MM-DD.out.log`: output of the task for that day. It holds the task script's messages, the `podman compose` output, and the proxy container's log (LiteLLM startup messages, requests and errors), copied while the proxy container runs. A restart on the same day appends to the same file.
+- `ClaudeCodeProxy_YYYY-MM-DD.err.log`: exists only after the task script hits an exception. It holds the error line with a full timestamp.
+
+**Format:** each line starts with `HH:mm:ss - `. ANSI color codes are removed, and the file is UTF-8. Example from the task log:
+
+```
+09:57:49 - [2026-12-29 09:57:49] [INFO] Cutoff date: 2026-12-22 00:00:00 (removing files older than this)
+09:57:50 -  Container copilot-proxy-postgres-1 Starting
+```
+
+**Rotation:** a new file is created each day, named with that date. Each time the task starts, it deletes `ClaudeCodeProxy_*.log` files last written more than 7 days ago. To run that cleanup now, use `make cleanup-logs`.
+
+**Viewing:**
+
+```powershell
+# Last 20 lines of today's log
 Get-Content .\logs\ClaudeCodeProxy_$(Get-Date -Format yyyy-MM-dd).out.log -Tail 20
 
-# Monitor logs in real-time
+# Follow today's log
 Get-Content .\logs\ClaudeCodeProxy_$(Get-Date -Format yyyy-MM-dd).out.log -Wait -Tail 10
 ```
 
-**View all logs:**
-```powershell
-# List all log files
-Get-ChildItem .\logs\ClaudeCodeProxy_*.out.log | Sort-Object LastWriteTime -Descending
+## Startup and shutdown
 
-# View specific date
-Get-Content .\logs\ClaudeCodeProxy_2026-04-22.out.log
+**Startup.** The scheduled task runs `src/scripts/pwsh/make-start-wrapper.ps1` at logon, which:
+1. Waits up to 10 minutes for Podman. If Podman still does not answer after 90 seconds, it starts the default Podman machine.
+2. Deletes old logs (see Rotation above).
+3. Runs `podman compose up -d proxy`. This also starts `postgres` and `redis` first, because `proxy` depends on them.
+4. Copies the proxy container's log to `logs/` until the container stops.
+
+**Stopping.** `make task-stop` stops the task and stops the `proxy` container. `postgres` and `redis` keep running. To stop the whole stack:
+
+```powershell
+podman compose --env-file .env -f services/docker-compose/docker-compose.yml stop proxy postgres redis
 ```
 
-### Log Cleanup
+**Restarting.** `make proxy-restart` restarts only the `proxy` container and waits until its health check passes. Use it after changing `copilot-config.yaml` or `.env`. Live Claude Code sessions are interrupted while it restarts.
 
-**Manual cleanup recommended:**
-```powershell
-# Delete logs older than 30 days
-Get-ChildItem .\logs\ClaudeCodeProxy_*.out.log | 
-    Where-Object { $_.LastWriteTime -lt (Get-Date).AddDays(-30) } | 
-    Remove-Item -Force
-
-# Delete legacy WinSW logs
-Remove-Item .\logs\ClaudeCodeProxy.wrapper.log -ErrorAction SilentlyContinue
-Remove-Item .\logs\ClaudeCodeProxy_2026-04-20.*.log -ErrorAction SilentlyContinue
-```
-
-## Task Configuration
-
-### Basic Settings
-- **Task Name**: ClaudeCodeProxy
-- **Trigger**: At logon (for current user)
-- **Action**: Run pwsh.exe with src/scripts/pwsh/make-start-wrapper.ps1 (which runs `podman compose`)
-- **User**: Runs as your user account
-- **Privileges**: Highest available
-
-### Auto-Restart Policy
-- **Restart attempts**: 3 times
-- **Restart interval**: 1 minute between attempts
-- **Execution time limit**: 365 days (essentially unlimited)
-
-### Environment
-- **Working Directory**: Project root
-- **PowerShell**: pwsh.exe (PowerShell Core)
-- **UTF-8 Encoding**: Set via environment variables
-- **User Profile**: Full access to your credentials and config
-
-## Management Scripts
-
-### install-login-task.ps1
-Installs ClaudeCodeProxy as a Scheduled Task (`make install-task`).
-
-**What it does:**
-- Replaces any existing ClaudeCodeProxy scheduled task
-- Creates Scheduled Task with login trigger
-- Starts the task immediately
-- Verifies HTTP endpoint is responding
-
-**Requirements:**
-- Administrator privileges
-- PowerShell Core (pwsh)
-- Completed project setup
-
-### task-manager.ps1
-Manages the scheduled task.
-
-**Actions:**
-- `start`: Start the task manually
-- `stop`: Stop the task
-- `restart`: Stop and start the task
-- `status`: Show detailed task status and health
-
-**Parameters:**
-- `-Action`: Required action to perform
+**Status.** `make task-status` shows whether the proxy is alive, whether it is connected to its database (`/health/readiness`), and the health of the database container.
 
 ## Troubleshooting
 
-### Task Won't Start After Login
-1. Open Task Scheduler (Win+R → taskschd.msc)
-2. Find "ClaudeCodeProxy" task
-3. Check "Last Run Result" - should be 0 (success)
-4. Verify trigger is set to "At log on" for your user
-5. Check task history for errors
+**The endpoint does not respond.** Wait 30 to 60 seconds after logon, then:
+1. Check the end of today's log (see Viewing).
+2. Check the containers with the `ps` command above.
+3. Check the proxy's status with `make task-status`.
 
-### HTTP Endpoint Not Responding
-1. Wait 30-60 seconds after login for task to fully start (including database)
-2. Check if task is running: `make task-status`
-   - Also shows database status and health
-3. **Check logs:** `Get-Content .\logs\ClaudeCodeProxy_$(Get-Date -Format yyyy-MM-dd).out.log -Tail 30`
-   - Look for database startup messages
-   - Look for LiteLLM startup messages
-4. Check the containers: `podman compose --env-file .env -f services/docker-compose/docker-compose.yml ps`
+**Postgres is not healthy.** Read its log with the `logs postgres` command above.
 
-### Task Shows "Running" But Endpoint Down
-1. Check for port conflicts: `netstat -an | findstr :4444`
-2. Check the containers: `podman ps -a`
-3. Stop task and restart: `make task-restart`
+**Port in use.** Check whether another process holds `PROXY_PORT` (4444 by default): `netstat -an | findstr :<PROXY_PORT>`.
 
-### Database Not Starting
-1. Check if Podman is installed and running: `podman ps`
-2. Check the database log: `podman compose --env-file .env -f services/docker-compose/docker-compose.yml logs postgres`
-
-### GitHub Authentication Failing
-1. Run `make copilot-login` (it prints how to remove a stored token if you need to log in again)
-2. Restart the proxy: `make task-restart`
-3. Verify task runs as your user (not SYSTEM)
-
-## Advanced Configuration
-
-### Modifying the Task
-Open Task Scheduler and edit the ClaudeCodeProxy task:
-- **Trigger**: Change when it starts
-- **Conditions**: Power/network settings
-- **Settings**: Restart behavior, time limits
-
-### Manual Task Creation
-If you prefer to create the task manually:
-```powershell
-$action = New-ScheduledTaskAction -Execute "pwsh.exe" `
-    -Argument "-WindowStyle Hidden -ExecutionPolicy Bypass -File `"$PWD\src\scripts\pwsh\make-start-wrapper.ps1`"" `
-    -WorkingDirectory "$PWD"
-
-$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
-
-$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries `
-    -DontStopIfGoingOnBatteries -StartWhenAvailable `
-    -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
-
-$principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME `
-    -LogonType Interactive -RunLevel Highest
-
-Register-ScheduledTask -TaskName "ClaudeCodeProxy" `
-    -Action $action -Trigger $trigger -Settings $settings -Principal $principal `
-    -Description "LiteLLM proxy for Claude Code" -Force
-```
-
-## Integration with Existing Tools
-
-The task works alongside existing project tools:
-
-### Coexistence
-- **Manual start**: `make start` works when task is stopped
-- **Task start**: Task can run independently
-- **No conflicts**: Both read the same `copilot-config.yaml` and `.env`, and only the task's containers use a database
-
-### Monitoring
-- **Health checks**: Use existing `make test` command
-- **Status**: Task status available via `make task-status`
-- **Task Scheduler**: View in Windows Task Scheduler for detailed history
-
-### Development Workflow
-1. **Development**: Use `make start` for interactive development
-2. **Auto-start**: Use scheduled task for convenience (auto-starts at login)
-3. **No manual steps**: Just log in and Claude Code works
-
-## Host Proxy Database
-
-`make start` runs the proxy without a database: `.env` has no database settings, so LiteLLM starts without one. The containerized proxy above has its own PostgreSQL and Redis, separate from
-anything on the host.
-
-### Using Podman vs Docker
-
-The compose file works with both Podman and Docker. The scripts use `podman compose`.
-
-## Support
-
-### Viewing Task Information
-```powershell
-# PowerShell commands
-Get-ScheduledTask -TaskName ClaudeCodeProxy
-Get-ScheduledTaskInfo -TaskName ClaudeCodeProxy
-
-# Task manager script
-make task-status
-```
-
-### Task Scheduler GUI
-1. Press Win+R, type `taskschd.msc`
-2. Navigate to Task Scheduler Library
-3. Find "ClaudeCodeProxy"
-4. Right-click for options (Run, End, Properties, History)
-
-### Reporting Issues
-When reporting task issues, include:
-1. Task status: `Get-ScheduledTaskInfo -TaskName ClaudeCodeProxy`
-2. Last run result and error logs
-3. Manual start works: Test with `make start`
-4. Windows version and PowerShell version
+**Copilot login fails or has expired.** Run `make copilot-login`. To log in again, first delete the stored token: `podman exec <proxy container> rm /data/github-copilot/access-token`. Then restart the task with `make task-restart`.

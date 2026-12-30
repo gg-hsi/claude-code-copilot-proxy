@@ -41,7 +41,10 @@ function Wait-Podman {
         if ($LASTEXITCODE -eq 0) { return }
         if ((Get-Date) -gt $deadline) { throw 'Podman did not answer within 10 minutes. Check "podman machine list".' }
         if ($startAt -and (Get-Date) -gt $startAt) {
-            podman machine start 2>&1 | ForEach-Object { Write-Log "$_" }
+            # Name the default machine: a bare 'podman machine start' looks for 'podman-machine-default'
+            $machine = (podman machine list --format '{{if .Default}}{{.Name}}{{end}}' | Select-Object -First 1) -replace '\*$', ''
+            $startArgs = @('machine', 'start'); if ($machine) { $startArgs += $machine }
+            podman @startArgs 2>&1 | ForEach-Object { Write-Log "$_" }
             $startAt = $null
         }
         Start-Sleep -Seconds 5
