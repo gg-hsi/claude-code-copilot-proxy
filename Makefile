@@ -1,6 +1,6 @@
 # Simplified Makefile for Claude Code over GitHub Copilot model endpoints
 
-.PHONY: help venv venv-activate setup install-claude start stop test check test-scripts test-launcher test-model-picker test-config-models claude-enable claude-disable claude-status list-models list-models-enabled update-model-picker update-config-models add-models install-task uninstall-task task-start task-stop task-restart task-status proxy-status copilot-login proxy-rebuild proxy-rollback install-hooks install-hooks-global verify-hooks verify-hooks-global cleanup-logs
+.PHONY: help venv venv-activate setup install-claude start stop test check test-scripts test-launcher test-model-picker test-config-models claude-enable claude-disable claude-status list-models list-models-enabled update-model-picker update-config-models add-models install-task uninstall-task task-start task-stop task-restart task-status proxy-status copilot-login proxy-rebuild proxy-rollback proxy-restart install-hooks install-hooks-global verify-hooks verify-hooks-global cleanup-logs
 
 PYTHON ?= python
 TASKS = $(PYTHON) scripts/tasks.py
@@ -30,7 +30,7 @@ help:
 	@echo "Models:"
 	@echo "  make list-models        - List all GitHub Copilot models"
 	@echo "  make list-models-enabled - List only enabled models"
-	@echo "  make update-config-models - Add listed Copilot models to copilot-config.yaml (PRUNE=1 also removes unlisted ones)"
+	@echo "  make update-config-models - Add listed GitHub Copilot and NVIDIA models to copilot-config.yaml (PRUNE=1 also removes unlisted ones)"
 	@echo "  make add-models         - Add enabled Copilot models missing from copilot-config.yaml"
 	@echo "  make update-model-picker - Update copilot-config.yaml, then Claude Code's model picker, then run the model tests"
 	@echo ""
@@ -57,6 +57,7 @@ help:
 	@echo "  make copilot-login     - Log the proxy container in to GitHub Copilot"
 	@echo "  make proxy-rebuild     - Rebuild the proxy image, test it, then switch the proxy to it"
 	@echo "  make proxy-rollback    - Switch the proxy back to its previous image"
+	@echo "  make proxy-restart     - Restart the proxy container and wait until it is healthy"
 	@echo "  make uninstall-task    - Remove scheduled task"
 	@echo ""
 	@echo "  Python: set PYTHON=<interpreter> to override the default 'python' (used to create ./venv)"
@@ -181,6 +182,10 @@ proxy-rebuild:
 # Switches the proxy back to the image it ran before the last proxy-rebuild
 proxy-rollback:
 	@$(PWSH_FILE) src\scripts\pwsh\proxy-rollback.ps1
+
+# Restarts only the proxy container (postgres and redis keep running)
+proxy-restart:
+	@$(PWSH_FILE) src\scripts\pwsh\proxy-restart.ps1
 
 # Uninstall the scheduled task
 uninstall-task:

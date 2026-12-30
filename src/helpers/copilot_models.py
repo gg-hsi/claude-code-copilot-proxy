@@ -1,4 +1,4 @@
-"""Discover GitHub Copilot models and sync them into copilot-config.yaml and Claude Code's model picker."""
+"""Discover GitHub Copilot and NVIDIA models and sync them into copilot-config.yaml and Claude Code's model picker."""
 
 from __future__ import annotations
 
@@ -9,12 +9,19 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 
-from helpers.proxy_common import (CONFIG_FILE, ScriptError, claude_dir, line_ending, read_text, request,
-                                  unique_suffix, write_text_safely)
+from helpers.proxy_common import (CONFIG_FILE, ScriptError, claude_dir, line_ending, load_env_file, read_text,
+                                  request, unique_suffix, write_text_safely)
 
 MODELS_URL = "https://api.githubcopilot.com/models"
+NVIDIA_MODELS_URL = "https://integrate.api.nvidia.com/v1/models"
+COPILOT_PROVIDER = "github_copilot"
+NVIDIA_PROVIDER = "nvidia_nim"
+# NVIDIA's catalog also lists embedding, guard and other models that are not chat models. Matched by name.
+NVIDIA_NON_CHAT = ("embed", "guard", "detector", "clip", "gliner", "retriever", "rerank", "reward", "calibration",
+                   "riva")
 _NAME_RE = re.compile(r"^\s*(?:-\s+)?model_name:\s*(\S+)\s*$")
-_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
+_MODEL_RE = re.compile(r"^\s*model:\s*([A-Za-z_]+)/")
+_SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]*$")
 
 
 def read_token() -> str:
@@ -33,6 +40,19 @@ def fetch_models(enabled_only: bool = False) -> list[dict]:
     if enabled_only:
         models = [m for m in models if not m.get("policy") or m["policy"].get("state") == "enabled"]
     return models
+
+
+def fetch_nvidia_models() -> list[str] | None:
+    """Chat model IDs from NVIDIA's catalog, or None when NVIDIA_NIM_API_KEY is not set in .env."""
+    key = load_env_file().get("NVIDIA_NIM_API_KEY", "").strip()
+    if not key:
+        return None
+    body = request(NVIDIA_MODELS_URL, headers={"Authorization": f"Bearer {key}"})
+    ids = [str(m["id"]) for m in json.loads(body).get("data") or [] if m.get("id")]
+    chat = list(dict.fromkeys(i for i in ids if not any(word in i.lower() for word in NVIDIA_NON_CHAT)))
+    if not chat:
+        raise ScriptError("NVIDIA returned no chat models; nothing was changed.")
+    return chat
 
 
 def model_ids(models: list[dict]) -> list[str]:
@@ -76,6 +96,20 @@ def _model_names(lines: list[str]) -> list[str]:
     return [m.group(1).strip("\"'") for line in lines if (m := _NAME_RE.match(line))]
 
 
+def _item_provider(lines: list[str]) -> str | None:
+    """Provider prefix of an entry's model, e.g. 'github_copilot' for 'github_copilot/gpt-4o'."""
+    return next((m.group(1) for line in lines if (m := _MODEL_RE.match(line))), None)
+
+
+def _entry_lines(indent: str, provider: str, model_id: str) -> list[str]:
+    if provider == COPILOT_PROVIDER:
+        return [f"{indent}- litellm_params:", f"{indent}    extra_headers:",
+                f"{indent}      Editor-Version: vscode/1.85.1",
+                f"{indent}      copilot-integration-id: vscode-chat",
+                f"{indent}    model: {provider}/{model_id}", f"{indent}  model_name: {model_id}"]
+    return [f"{indent}- litellm_params:", f"{indent}    model: {provider}/{model_id}", f"{indent}  model_name: {model_id}"]
+
+
 @dataclass
 class ConfigSync:
     added: list[str] = field(default_factory=list)
@@ -88,8 +122,12 @@ class ConfigSync:
         return bool(self.added or self.removed)
 
 
-def sync_config_text(text: str, ids: list[str], prune: bool) -> tuple[str, ConfigSync]:
-    """Add missing models to model_list (and drop unlisted ones when pruning) without touching anything else."""
+def sync_config_text(text: str, ids: list[str], prune: bool,
+                     provider: str = COPILOT_PROVIDER) -> tuple[str, ConfigSync]:
+    """Add missing models of one provider to model_list (and drop its unlisted ones when pruning).
+
+    Entries of other providers are left alone, so pruning Copilot never removes NVIDIA entries or the reverse.
+    """
     for model_id in ids:
         if not _SAFE_ID_RE.match(model_id):
             raise ScriptError(f"Model ID '{model_id}' is not safe to write to YAML; the config was not changed.")
@@ -116,24 +154,22 @@ def sync_config_text(text: str, ids: list[str], prune: bool) -> tuple[str, Confi
     for k, start in enumerate(starts):
         end = starts[k + 1] if k + 1 < len(starts) else content_end
         names = _model_names(lines[start:end])
-        items.append((start, end, names[0] if names else None))
+        items.append((start, end, names[0] if names else None, _item_provider(lines[start:end])))
 
-    existing = {name for _, _, name in items if name}
+    existing = {name for _, _, name, item_provider in items if name and item_provider == provider}
     listed = set(ids)
     result = ConfigSync(added=[i for i in ids if i not in existing],
-                        stale=[name for _, _, name in items if name and name not in listed])
-    removed_items = [item for item in items if prune and item[2] in result.stale]
-    result.removed = [name for _, _, name in removed_items]
+                        stale=[name for _, _, name, item_provider in items
+                               if name and item_provider == provider and name not in listed])
+    removed_items = [item for item in items if prune and item[3] == provider and item[2] in result.stale]
+    result.removed = [name for _, _, name, _ in removed_items]
     if not result.changed:
         return text, result
 
-    removed_lines = {i for start, end, _ in removed_items for i in range(start, end)}
+    removed_lines = {i for start, end, _, _ in removed_items for i in range(start, end)}
     new_block = []
     for model_id in result.added:
-        new_block += [f"{indent}- litellm_params:", f"{indent}    extra_headers:",
-                      f"{indent}      Editor-Version: vscode/1.85.1",
-                      f"{indent}      copilot-integration-id: vscode-chat",
-                      f"{indent}    model: github_copilot/{model_id}", f"{indent}  model_name: {model_id}"]
+        new_block += _entry_lines(indent, provider, model_id)
     updated = []
     for i in range(len(lines) + 1):
         if i == content_end:
@@ -147,12 +183,19 @@ def sync_config_text(text: str, ids: list[str], prune: bool) -> tuple[str, Confi
     return eol.join(updated) + (eol if ends_with_eol else ""), result
 
 
-def update_config(ids: list[str], prune: bool = False, config_path: Path = CONFIG_FILE) -> ConfigSync:
+def update_config(ids: list[str], prune: bool = False, config_path: Path = CONFIG_FILE,
+                  nvidia_ids: list[str] | None = None) -> ConfigSync:
+    """Sync the Copilot IDs, and the NVIDIA IDs when given, into one write of the config file."""
     if not config_path.exists():
         raise ScriptError(f"Config file not found: {config_path}")
     config_path = config_path.resolve()
     original = read_text(config_path)
     updated, result = sync_config_text(original, ids, prune)
+    if nvidia_ids is not None:
+        updated, nvidia = sync_config_text(updated, nvidia_ids, prune, NVIDIA_PROVIDER)
+        result.added += nvidia.added
+        result.removed += nvidia.removed
+        result.stale += nvidia.stale
     if result.changed:
         result.backup = config_path.with_name(f"{config_path.name}.modelconfig_backup.{unique_suffix()}")
         write_text_safely(config_path, updated, backup=result.backup, expected_original=original)
@@ -168,7 +211,20 @@ class PickerSync:
     backup: Path | None = None
 
 
-def sync_picker_settings(settings: dict, ids: list[str]) -> list[str]:
+def _picker_row(existing: dict | None, model_id: str, label: str) -> dict:
+    """Keeps a row's custom label; only a missing or default label is replaced.
+
+    Defaults are the bare model ID and the earlier '<id> (copilot)' label.
+    """
+    if existing is None:
+        return {"model": model_id, "label": label}
+    row = copy.deepcopy(existing)
+    if row.get("label") in (None, model_id, f"{model_id} (copilot)"):
+        row["label"] = label
+    return row
+
+
+def sync_picker_settings(settings: dict, ids: list[str], labels: dict[str, str] | None = None) -> list[str]:
     """Set modelPicker.options to ids (keeping existing row metadata); returns removed model IDs."""
     picker = settings.get("modelPicker")
     if picker is None:
@@ -184,11 +240,12 @@ def sync_picker_settings(settings: dict, ids: list[str]) -> list[str]:
     for option in options or []:
         if isinstance(option, dict) and option.get("model") is not None:
             existing.setdefault(str(option["model"]), option)
-    picker["options"] = [copy.deepcopy(existing[i]) if i in existing else {"model": i, "label": i} for i in ids]
+    labels = labels or {}
+    picker["options"] = [_picker_row(existing.get(i), i, labels.get(i, i)) for i in ids]
     return [name for name in existing if name not in set(ids)]
 
 
-def update_picker(ids: list[str]) -> PickerSync:
+def update_picker(ids: list[str], labels: dict[str, str] | None = None) -> PickerSync:
     path = claude_dir() / "settings.json"
     result = PickerSync(path=path.resolve() if path.exists() else path, count=len(ids))
     original = None
@@ -204,7 +261,7 @@ def update_picker(ids: list[str]) -> PickerSync:
         settings = {}
 
     before = json.dumps(settings)
-    result.removed = sync_picker_settings(settings, ids)
+    result.removed = sync_picker_settings(settings, ids, labels)
     if original is not None and json.dumps(settings) == before:
         return result
     result.changed = True
