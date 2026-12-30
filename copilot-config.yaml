@@ -2,8 +2,16 @@ general_settings:
   trusted_proxy_ranges: []
 litellm_settings:
   anthropic_prompt_caching_ttl: 1h
+  # GitHub Copilot has no web search, so the proxy runs searches itself with the search_tools
+  # entry at the end of this file. Needs TAVILY_API_KEY in .env.
+  callbacks:
+  - websearch_interception
   drop_params: true
   enable_anthropic_prompt_caching: true
+  websearch_interception_params:
+    enabled_providers:
+    - github_copilot
+    search_tool_name: tavily-search
 model_list:
 - litellm_params:
     extra_headers:
@@ -316,3 +324,7 @@ router_settings:
   redis_port: os.environ/REDIS_PORT
   retry_after: 0
   routing_strategy: simple-shuffle
+search_tools:
+- search_tool_name: tavily-search
+  litellm_params:
+    search_provider: tavily

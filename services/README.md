@@ -37,7 +37,9 @@ services/
 - The proxy mounts from the host, read-only: `copilot-config.yaml` at the repository root (model list edits apply after a proxy restart), `corp-ca/`, and the certificate and key named in `.env`.
 - The sysctl `net.ipv4.ip_unprivileged_port_start=443` lets the proxy's non-root user listen on port 443.
 
-**Values the Compose file reads from `.env`:** `PROXY_PORT`, `PROXY_SSL_CERTFILE`, `PROXY_SSL_KEYFILE`, `LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `REDIS_PASSWORD`. Compose stops with an error if one is missing. `make setup` creates the generated ones. `STORE_MODEL_IN_DB` is optional and defaults to `False`. `NVIDIA_NIM_API_KEY` is optional and defaults to empty; the proxy needs it for the `nvidia_nim/` models in `copilot-config.yaml`.
+**Values the Compose file reads from `.env`:** `PROXY_PORT`, `PROXY_SSL_CERTFILE`, `PROXY_SSL_KEYFILE`, `LITELLM_MASTER_KEY`, `LITELLM_SALT_KEY`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB`, `REDIS_PASSWORD`. Compose stops with an error if one is missing. `make setup` creates the generated ones. `STORE_MODEL_IN_DB` is optional and defaults to `False`. `NVIDIA_NIM_API_KEY` is optional and defaults to empty; the proxy needs it for the `nvidia_nim/` models in `copilot-config.yaml`. `TAVILY_API_KEY` is optional and defaults to empty; the proxy needs it for web search.
+
+**Web search:** GitHub Copilot has no web search, so for Copilot models the proxy sends Claude Code's searches to the Tavily Search API (`websearch_interception` and `search_tools` in `copilot-config.yaml`). The search query leaves your machine for Tavily. Get a key at `app.tavily.com`, add `TAVILY_API_KEY=<key>` to `.env`, then run `make task-restart`, which recreates the `proxy` container with the new value.
 
 **Volumes** (Compose prefixes the names with `copilot-proxy_`):
 - `postgres-data`: the database files. `down -v` deletes this volume and the Copilot login, so never run it on the live project.
