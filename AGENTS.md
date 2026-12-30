@@ -44,8 +44,9 @@ blocks the ones below. Keep it in step with this file.
   `uninstall-task`, `copilot-login`, `start`, `stop`.
 - Any `podman` command that creates, stops or removes containers, images or volumes. This includes a
   second "test" copy of the stack: on 2026-12-28, while one was running, the live proxy lost its
-  database connection and then restarted. The cause is not confirmed. `make proxy-rebuild` starts
-  such a copy too.
+  database connection and then restarted. The kernel killed the live LiteLLM at 13:22 that day, with
+  that copy running, because the Podman VM ran out of memory. Whether low memory also caused the
+  lost connection is not confirmed. `make proxy-rebuild` starts such a copy too.
 - `make claude-enable`, `claude-disable`, `update-model-picker`, `install-hooks*` (they change Claude
   Code settings).
 - `make update-config-models PRUNE=1` (removes models). Without `PRUNE=1`, it is safe to run without

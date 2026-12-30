@@ -8,7 +8,8 @@ This directory holds the containerized ClaudeCodeProxy stack that a Windows Sche
 services/
 ├── README.md                   # This file
 ├── docker-compose/
-│   └── docker-compose.yml      # Defines the postgres, redis and proxy containers (project copilot-proxy)
+│   ├── docker-compose.yml      # Defines the postgres, redis and proxy containers (project copilot-proxy)
+│   └── rebuild-test.override.yml  # Kill order for the test stack of make proxy-rebuild only
 ├── proxy/
 │   ├── Dockerfile              # Builds the LiteLLM proxy image
 │   ├── entrypoint.sh           # Adds the corporate root CAs to the CA bundle, then starts the command
@@ -53,6 +54,8 @@ podman compose --env-file .env -f services/docker-compose/docker-compose.yml sto
 
 The Compose file works with both Podman and Docker. The scripts call `podman compose`.
 
+`rebuild-test.override.yml` sets `oom_score_adj` to 650 for the three services. Only `make proxy-rebuild` uses it, when it starts its test stack; `make check` validates it. See [Memory and kill order](#memory-and-kill-order).
+
 ## proxy/
 
 **`Dockerfile`** builds the proxy image:
@@ -74,6 +77,8 @@ make proxy-rollback   # switch back to the image the proxy ran before (claude-co
 ```
 
 `proxy-rebuild` keeps or restores the running image if the new one does not become healthy. Neither target restores the database.
+
+**Memory:** before building, `proxy-rebuild` stops when the Podman VM has less than 1.5 GiB of memory available, or when it cannot read the figure. Nothing is changed, and there is no override. SonarQube containers hold much of the VM's memory, so close the Claude Code sessions that use SonarQube and run it again. If none is running and it still stops, something else in the VM has grown; `make proxy-restart` frees memory the proxy has built up, and interrupts live sessions. A test stack that the kernel kills for memory makes the rebuild report "The new image did not become healthy", so check for kills (see [Memory and kill order](#memory-and-kill-order)) before blaming the image.
 
 ## backups/
 
@@ -125,6 +130,38 @@ podman compose --env-file .env -f services/docker-compose/docker-compose.yml sto
 **Restarting.** `make proxy-restart` restarts only the `proxy` container and waits until its health check passes. Use it after changing `copilot-config.yaml` or `.env`. Live Claude Code sessions are interrupted while it restarts.
 
 **Status.** `make task-status` shows whether the proxy is alive, whether it is connected to its database (`/health/readiness`), and the health of the database container.
+
+## Memory and kill order
+
+The Podman VM has no swap. When it runs out of memory, the Linux kernel kills the process with the highest score: its share of the VM's memory plus its `oom_score_adj`. The values below make SonarQube containers, not the proxy, die first. They do not stop the VM from running out of memory, and a session whose SonarQube container is killed loses its SonarQube tools.
+
+| Containers | `oom_score_adj` | Set by |
+|---|---|---|
+| SonarQube, and any other container started with `podman run` | 1000 (killed first) | `containers.conf` in the VM, see below |
+| Test stack of `make proxy-rebuild` | 650 | `docker-compose/rebuild-test.override.yml` |
+| Live `postgres`, `redis` and `proxy` | 200 (killed last) | Docker Compose sends 0, and rootless Podman raises it to 200 |
+
+- The test stack stays ahead of the live proxy while the live LiteLLM uses less than about 1.6 GiB.
+- A second stack started by hand gets 200, the same as the live proxy, so it is not covered. Nor are image builds, whose value is unknown.
+- The live containers' protection relies on Docker Compose, which `podman compose` runs here. A Compose tool that leaves the value unset would give them 1000.
+
+**Set up** (once, and again after recreating the Podman machine). `<machine>` is the default machine shown by `podman machine list`.
+
+1. Open a shell in the VM: `podman machine ssh <machine>`.
+2. In `~/.config/containers/containers.conf`, add `oom_score_adj = 1000` under `[containers]`. If the heading is missing, add it first. A second `[containers]` heading breaks the file.
+3. Open a new Claude Code session that starts SonarQube. When its container is up, run `cat /proc/$(pgrep -n java)/oom_score_adj` in the VM. Expect 1000. Containers that were already running keep their old value until their session restarts.
+4. If it shows 200, run `systemctl --user restart podman.service` in the VM and check with another new session. Running containers are expected to keep running, but clients attached to them may lose their connection. Check `make task-status` afterwards.
+5. If it still shows 200, restart the VM: `podman machine stop <machine>` (this stops the proxy and cuts every session), `podman machine start <machine>`, then `make task-start`.
+
+To undo, remove the line.
+
+**Check for kills**, in the VM:
+
+```bash
+sudo journalctl --since -14d | grep "Out of memory: Killed process"
+```
+
+Do not add `-k`, which shows only the current boot. Times are UTC. Each line ends with the `oom_score_adj` of the killed process: 200 is the live proxy (or a stack started by hand), 650 a test stack, 1000 a container started with `podman run`.
 
 ## Troubleshooting
 
